@@ -18,6 +18,9 @@ export interface WinSpec {
   minH?: number;
   /** open at start (default true) */
   open?: boolean;
+  /** tabbed window: one pane per tab (MWindow.panes) */
+  tabs?: string[];
+  onTab?: (i: number) => void;
 }
 
 interface Saved {
@@ -47,7 +50,7 @@ export class Workspace {
     const s = this.saved[spec.id];
     const r = s && spec.resizable ? s : s ? { ...s, w: spec.w, h: spec.h } : null;
     const rect = this.clamp(r ? { x: r.x, y: r.y, w: r.w, h: r.h } : spec, spec);
-    const win = new MWindow(this.screen, { title: spec.title, x: rect.x, y: rect.y, w: rect.w, h: rect.h, closable: spec.closable });
+    const win = new MWindow(this.screen, { title: spec.title, x: rect.x, y: rect.y, w: rect.w, h: rect.h, closable: spec.closable, tabs: spec.tabs, onTab: spec.onTab });
     win.el.dataset.win = spec.id;
     const entry = { win, spec, onResize: [] as ((w: number, h: number) => void)[] };
     this.wins.set(spec.id, entry);

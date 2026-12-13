@@ -22,6 +22,12 @@ import type { BendrPatch, Channel, EngineGlobals, ParamMap } from '../bendr/type
 import type { AutomationLane, MediaItem, Project, Scene, Shot, ShotEvent, ShotSource, Title } from '../project/schema';
 import { Tempo } from '../timing/tempo';
 import { clamp } from '../util/rng';
+import { applyControls, rulesActive, type ViewBypass } from '../control/apply';
+import type { Finish } from '../control/colour';
+import { controlsOf } from '../control/defaults';
+import { applyHolds } from '../control/hold';
+import { eventFactor } from '../control/rules';
+import type { Hold } from '../control/types';
 
 export const SHOT_CHANNELS: Channel[] = ['A', 'B', 'C'];
 export const TITLE_CHANNEL: Channel = 'D';
@@ -33,6 +39,10 @@ export interface TimelineShot {
   channel: Channel;
   /** when the shot's channel starts (start minus the transition into it) */
   onset: number;
+  /** the project shot this plays (a held loop's repeats have ids of their own) */
+  baseId: string;
+  /** the hold this shot plays for, if any */
+  hold?: Hold;
 }
 
 export interface Timeline {
@@ -45,6 +55,10 @@ export interface Timeline {
   duration: number;
   /** onset times sorted, with strengths, for envelope lookups */
   onsets: { t: Float64Array; s: Float32Array; low: Float32Array; high: Float32Array };
+  /** shots by id (the channel key) */
+  byKey: Map<string, TimelineShot>;
+  /** transient compare switches (FRAME / COLOUR / RULES bypass) */
+  bypass?: ViewBypass;
 }
 
 export interface ChannelState {
@@ -75,16 +89,18 @@ export interface FrameState {
   audio: { bass: number; mid: number; high: number };
   tempo: { bpm: number; phase: number };
   title: Title | null;
+  /** CUTR's finishing pass (Colour Lab grade), null when it would change nothing */
+  finish: Finish | null;
 }
 
-export function buildTimeline(project: Project, analysis: SongAnalysis | null): Timeline {
+export function buildTimeline(project: Project, analysis: SongAnalysis | null, bypass?: ViewBypass): Timeline {
   const tempo = new Tempo(project.tempo);
   const shots: TimelineShot[] = [];
-  for (const scene of project.scenes) {
-    for (const shot of scene.shots) {
-      const index = shots.length;
-      shots.push({ shot, scene, index, channel: SHOT_CHANNELS[index % SHOT_CHANNELS.length]!, onset: Math.max(0, shot.start - (index > 0 ? shot.transition.duration : 0)) });
-    }
+  const flat = project.scenes.flatMap((scene) => scene.shots.map((shot) => ({ shot, scene })));
+  for (const e of applyHolds(project, flat, controlsOf(project).holds)) {
+    const index = shots.length;
+    const shot = e.shot;
+    shots.push({ shot, scene: e.scene, index, channel: SHOT_CHANNELS[index % SHOT_CHANNELS.length]!, onset: Math.max(0, shot.start - (index > 0 ? shot.transition.duration : 0)), baseId: e.baseId, hold: e.hold });
   }
   const events = project.scenes.flatMap((s) => s.events).sort((a, b) => a.time - b.time);
   const on = analysis?.onsets ?? [];
@@ -94,6 +110,8 @@ export function buildTimeline(project: Project, analysis: SongAnalysis | null): 
     titles: project.titles.slice().sort((a, b) => a.start - b.start),
     duration,
     onsets: { t: Float64Array.from(on.map((o) => o.time)), s: Float32Array.from(on.map((o) => o.strength)), low: Float32Array.from(on.map((o) => o.low)), high: Float32Array.from(on.map((o) => o.high)) },
+    byKey: new Map(shots.map((s) => [s.shot.id, s])),
+    bypass,
   };
 }
 
@@ -247,9 +265,17 @@ function videoTime(tl: Timeline, src: Extract<ShotSource, { kind: 'media' }>, lo
   const speed = Math.abs(src.speed || 1);
   // loop inside the item's in/out, so a shot longer than its footage never runs off the end
   let pos = src.in - lo + local * speed;
-  pos = ((pos % span) + span) % span;
+  let rate = src.reverse ? 0 : speed;
+  if (src.runout === 'last' && pos >= span) {
+    pos = span;
+    rate = 0;
+  } else if (src.runout === 'pingpong') {
+    const q = ((pos % (2 * span)) + 2 * span) % (2 * span);
+    if (q > span) rate = 0; // backwards: stepped by seeking, as BENDR cannot play video in reverse
+    pos = q > span ? 2 * span - q : q;
+  } else pos = ((pos % span) + span) % span;
   const time = src.reverse ? hi - pos : lo + pos;
-  return { time, rate: src.reverse ? 0 : speed };
+  return { time, rate };
 }
 
 function channelState(tl: Timeline, ts: TimelineShot, t: number): ChannelState {
@@ -298,8 +324,10 @@ export function evaluate(tl: Timeline, t: number): FrameState {
   // events on the shot that is showing (the incoming one once it is past halfway)
   const showing = abMix > 0.5 && live[1] ? live[1] : live[0];
   let bends: FrameState['bends'] = null;
+  const ctl = controlsOf(proj);
+  const ruleEvents = rulesActive(ctl, tl.bypass);
   if (showing) {
-    for (const e of activeEvents(tl, t)) applyEvent(e, t, showing, proj.director.reducedFlashing, (held) => (bends = { held, ch: showing.ch }));
+    for (const e of activeEvents(tl, t)) if (!ruleEvents || eventFactor(ctl.rules, e.kind) > 0) applyEvent(e, t, showing, proj.director.reducedFlashing, (held) => (bends = { held, ch: showing.ch }));
   }
   // title layer
   const title = tl.titles.find((x) => t >= x.start && t < x.end) ?? null;
@@ -317,7 +345,7 @@ export function evaluate(tl: Timeline, t: number): FrameState {
   const audio = a
     ? { bass: clamp(featureMean(a.features, 'bass', t - 0.05, t + 0.01)), mid: clamp(featureMean(a.features, 'mid', t - 0.05, t + 0.01)), high: clamp(featureMean(a.features, 'high', t - 0.05, t + 0.01)) }
     : { bass: 0, mid: 0, high: 0 };
-  return {
+  const f: FrameState = {
     time: t,
     shot: cur,
     live,
@@ -329,7 +357,10 @@ export function evaluate(tl: Timeline, t: number): FrameState {
     audio,
     tempo: { bpm: tl.tempo.bpmAt(t), phase: tl.tempo.free ? 0 : tl.tempo.beatPhase(t) },
     title,
+    finish: null,
   };
+  f.finish = applyControls(tl, f, tl.byKey, abMix);
+  return f;
 }
 
 function activeEvents(tl: Timeline, t: number): ShotEvent[] {

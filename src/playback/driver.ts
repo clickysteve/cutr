@@ -184,6 +184,7 @@ export class EngineDriver {
     }
     b.setGlobals({ ...f.globals, bus1: f.bus1, bus2: f.bus2 });
     b.setMasterParams(f.master);
+    b.setFinish(f.finish);
     b.setAudio(f.audio);
     b.setTempo(f.tempo.bpm, f.tempo.phase);
     if (f.bends) b.setBends(f.bends.held, f.bends.ch);

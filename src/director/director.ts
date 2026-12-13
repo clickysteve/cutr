@@ -25,6 +25,9 @@ import { GENERATOR_VERSION } from '../project/schema';
 import { Tempo } from '../timing/tempo';
 import { Rng, clamp, lerp } from '../util/rng';
 import { INGREDIENTS, INGREDIENT_BY_ID, TREATMENTS, TREATMENT_BY_ID, type Ingredient } from './ingredients';
+import { controlsOf } from '../control/defaults';
+import { eventFactor, ingredientFactor, isNeutral, ruleLook, ruleMaster, sourceFactor, targetBlocked, transitionFactor, treatmentFactor, LEVEL_WEIGHT, levelOf } from '../control/rules';
+import type { RuleSet } from '../control/types';
 import { findPersonality, type Personality, type SourceKind } from './personalities';
 
 export interface DirectContext {
@@ -94,10 +97,39 @@ function ingredientWeight(ing: Ingredient, p: Personality, c: Controls, heat: nu
   return Math.max(0, w);
 }
 
+/**
+ * The personality as the DIRECTOR RULES allow it: weights scaled by each family's level, and
+ * switched-off ingredients, treatments, transitions, events and sources removed.
+ */
+export function rulePersonality(p: Personality, r: RuleSet): Personality {
+  if (isNeutral(r)) return p;
+  const ingredients: Record<string, number> = {};
+  const banned: string[] = [];
+  for (const ing of INGREDIENTS) {
+    const f = ingredientFactor(r, ing.id);
+    if (f <= 0) banned.push(ing.id);
+    ingredients[ing.id] = (p.ingredients[ing.id] ?? p.otherWeight) * f;
+  }
+  const treatments: Record<string, number> = {};
+  for (const t of TREATMENTS) treatments[t.id] = (p.treatments[t.id] ?? 0) * treatmentFactor(r, t.id);
+  if (!Object.values(treatments).some((w) => w > 0)) treatments.clean = 1;
+  const transitions: Personality['transitions'] = {};
+  for (const [k, w] of Object.entries(p.transitions) as [TransitionKind, number][]) transitions[k] = w * transitionFactor(r, k);
+  if (!Object.values(transitions).some((w) => (w ?? 0) > 0)) transitions.cut = 1;
+  const events: Personality['events'] = {};
+  for (const [k, w] of Object.entries(p.events) as [EventKind, number][]) events[k] = w * eventFactor(r, k);
+  const sources = { ...p.sources };
+  for (const k of Object.keys(sources) as (keyof typeof sources)[]) if (k !== 'media') sources[k] = sources[k] * sourceFactor(r, k);
+  if (!Object.values(sources).some((w) => w > 0)) sources.synth = 1;
+  return { ...p, ingredients, banned, treatments, transitions, events, sources, textChance: p.textChance * LEVEL_WEIGHT[levelOf(r, 'text')] };
+}
+
 export function makeLook(r: Rng, p: Personality, c: Controls, heat: number, strength: number, hue: number, surprise = false): Look {
   const count = clamp(Math.round(lerp(1, p.maxIngredients, clamp(strength * 0.7 + heat * 0.3 + (r.next() - 0.5) * c.chaos))), 1, p.maxIngredients);
   const chosen: Ingredient[] = [];
-  const pool = INGREDIENTS.slice();
+  const pool = INGREDIENTS.filter((x) => !p.banned?.includes(x.id));
+  // DIRECTOR RULES left nothing to pick: a clean look, never a forbidden one
+  if (!pool.length) return buildLook([], r, c, strength, hue);
   for (let i = 0; i < count; i++) {
     const wild = surprise && i === 0;
     const pick = r.weighted(pool, (ing) => {
@@ -133,9 +165,10 @@ export function mutateLook(look: Look, r: Rng, p: Personality, c: Controls, heat
   let ids = look.ingredients.slice();
   if (ids.length && r.chance(amount)) {
     const i = r.int(0, ids.length - 1);
-    const repl = r.weighted(INGREDIENTS, (ing) => (ids.includes(ing.id) ? 0 : ingredientWeight(ing, p, c, heat)));
-    ids[i] = repl.id;
+    const pool = INGREDIENTS.filter((x) => !p.banned?.includes(x.id) && !ids.includes(x.id));
+    if (pool.length) ids[i] = r.weighted(pool, (ing) => ingredientWeight(ing, p, c, heat)).id;
   }
+  if (p.banned?.length) ids = ids.filter((id) => !p.banned!.includes(id));
   ids = ids.filter((id, i) => ids.indexOf(id) === i);
   const fresh = buildLook(ids, r, c, strength, hue);
   // keep the original numbers where the ingredient survived, nudged by `amount`
@@ -555,7 +588,8 @@ interface SceneSetup {
 /** Everything a scene's shots share: controls, heat, hue, look family, output treatment. */
 export function sceneSetup(ctx: DirectContext, section: Section, index: number, take: number, adjust: number, keepLook?: Look, keepMaster?: ParamMap): SceneSetup {
   const { project } = ctx;
-  const p = findPersonality(project.director.personality, ctx.custom);
+  const rules = controlsOf(project).rules;
+  const p = rulePersonality(findPersonality(project.director.personality, ctx.custom), rules);
   const seed = project.director.seed;
   const c = adjustedControls(project.director.controls, adjust);
   const key = sceneKey(section);
@@ -582,7 +616,9 @@ export function sceneSetup(ctx: DirectContext, section: Section, index: number, 
     const tr = sceneRng.fork('treatment');
     if (tr.chance(c.surprise * 0.2)) treatment = tr.weighted(TREATMENTS, (t) => (t.id === treatment.id ? 0 : (p.treatments[t.id] ?? 0) + 0.3));
     master = (TREATMENT_BY_ID[treatment.id] ?? TREATMENTS[0]!).make(lerp(0.3, 1, c.intensity), songRng.fork('treat'));
+    master = ruleMaster(rules, master);
   }
+  if (!keepLook) look = ruleLook(rules, look);
   return { ctx, p, c, seed, tempo, sctx, look, master, sceneRng, pools: pools(project), take, adjust };
 }
 
@@ -603,6 +639,8 @@ export function buildShot(su: SceneSetup, start: number, end: number, prev: Shot
     : mutateLook(su.look, r.fork('look'), p, c, sctx.heat, shotStrength, sctx.hue, 0.5 + c.variation * 0.5);
   // SURPRISE: a wildcard shot that ignores the personality's habits
   if (r.chance(c.surprise * 0.12)) shotLook = makeLook(r.fork('wild'), p, c, 1, shotStrength, sctx.hue, true);
+  const rules = controlsOf(project).rules;
+  shotLook = ruleLook(rules, shotLook);
   const prevLen = prev ? prev.end - prev.start : 0;
   const maxDur = Math.min(prevLen * 0.6, len * 0.6);
   const transition = prev ? pickTransition(r.fork('tr'), p, c, tempo.period, maxDur, firstInScene, isDrop, 1 / project.output.fps) : cutTransition();
@@ -614,7 +652,7 @@ export function buildShot(su: SceneSetup, start: number, end: number, prev: Shot
     source,
     look: shotLook,
     transition,
-    automation: makeAutomation(r.fork('auto'), p, c, shotLook, shotStrength, sk),
+    automation: makeAutomation(r.fork('auto'), p, c, shotLook, shotStrength, sk).filter((l) => !targetBlocked(rules, l.target)),
     clock: Math.round(r.range(0, 60) * 100) / 100,
   };
 }
@@ -670,7 +708,7 @@ export function direct(ctx: DirectContext, opts: GenerateOptions = {}): Project 
     scenes.push(scene);
     prevShot = scene.shots[scene.shots.length - 1] ?? prevShot;
   });
-  const p = findPersonality(project.director.personality, ctx.custom);
+  const p = rulePersonality(findPersonality(project.director.personality, ctx.custom), controlsOf(project).rules);
   const titleRng = Rng.from(project.director.seed, GENERATOR_VERSION, 'titles');
   const lockedTitles = project.titles.filter((t) => t.locked || t.origin === 'user' || (opts.region && !(t.end > opts.region.start && t.start < opts.region.end)));
   const fresh = makeTitles(project, titleRng, p, project.director.controls).filter((t) => !lockedTitles.some((l) => l.end > t.start && l.start < t.end) && (!opts.region || (t.end > opts.region.start && t.start < opts.region.end)));

@@ -23,6 +23,9 @@ import { ASPECTS, type ControlId, type Project } from '../project/schema';
 import { buildTimeline, evaluate, frameOf, timeOf, type FrameState, type Timeline } from '../timeline/evaluate';
 import { FAULT_WORDS, judgeShot, measurePicture, probeTimes, SAME_DISTANCE, thumbDistance, type PictureFault, type PictureStats } from '../director/sanity';
 import type { AnalysisMessage, AnalysisRequest } from '../workers/analysis.worker';
+import type { ViewBypass } from '../control/apply';
+import { controlsOf } from '../control/defaults';
+import type { ProjectControls } from '../control/types';
 
 export type Change = 'project' | 'selection' | 'song' | 'analysis' | 'status' | 'transport' | 'engine' | 'busy';
 
@@ -196,7 +199,7 @@ export class App {
 
   /** The project's timeline changed: rebuild the evaluator and refresh the picture. */
   rebuild(): void {
-    this.timeline = buildTimeline(this.project, this.analysis);
+    this.timeline = buildTimeline(this.project, this.analysis, this.bypass);
     this.library.sync(this.project.media);
     this.syncPreview();
     this.preview.refresh();
@@ -261,6 +264,39 @@ export class App {
     const sceneIds = new Set(this.project.scenes.map((s) => s.id));
     for (const id of this.selection.shots) if (!shotIds.has(id)) this.selection.shots.delete(id);
     for (const id of this.selection.scenes) if (!sceneIds.has(id)) this.selection.scenes.delete(id);
+  }
+
+  // ---------------------------------------------------------------- creative controls
+
+  /** Transient compare switches: evaluate without Frame Control, colour or rules (not saved). */
+  bypass: ViewBypass = {};
+
+  setBypass(k: keyof ViewBypass, on: boolean): void {
+    if (!!this.bypass[k] === on) return;
+    this.bypass = { ...this.bypass, [k]: on };
+    this.rebuild();
+    this.emit('project');
+  }
+
+  /** The project's creative controls (a version-1 project reads as FREE). */
+  get controls(): ProjectControls {
+    return controlsOf(this.project);
+  }
+
+  /** Change the creative controls (label null: part of a gesture, or no undo step). */
+  setControls(next: ProjectControls, label: string | null): void {
+    this.commit({ ...this.project, controls: next }, label);
+  }
+
+  /** The shot under a time, as a project shot id (holds and loops map back to their shot). */
+  shotAt(t: number): string | null {
+    const ts = this.timeline.shots.find((s) => t >= s.shot.start && t < s.shot.end);
+    return ts?.baseId ?? null;
+  }
+
+  /** Ids of shots carried by holds that protect them from regeneration. */
+  get heldShots(): Set<string> {
+    return new Set(this.controls.holds.filter((h) => h.protect).map((h) => h.shotId));
   }
 
   // ---------------------------------------------------------------- selection
@@ -349,7 +385,15 @@ export class App {
     const t0 = performance.now();
     let next: Project;
     try {
-      next = runCommand(id, this.project, this.analysis, sel, this.custom);
+      // held shots are protected from regeneration like locked ones, without touching their lock
+      const held = this.heldShots;
+      const lockHeld = (p: Project, on: boolean, orig?: Project): Project => ({
+        ...p,
+        scenes: p.scenes.map((sc) => ({ ...sc, shots: sc.shots.map((x) => (held.has(x.id) ? { ...x, locked: on ? true : !!orig?.scenes.flatMap((o) => o.shots).find((o) => o.id === x.id)?.locked } : x)) })),
+      });
+      const base = held.size ? lockHeld(this.project, true) : this.project;
+      next = runCommand(id, base, this.analysis, sel, this.custom);
+      if (held.size) next = lockHeld(next, false, this.project);
     } catch (e) {
       this.say(`${id.toUpperCase()} failed: ${e instanceof Error ? e.message : String(e)}`);
       return;

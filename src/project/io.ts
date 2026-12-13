@@ -3,6 +3,7 @@
  * a portable bundle with the media bytes (see src/project/bundle.ts).
  */
 import { sanitiseControls } from '../director/controls';
+import { legacyControls, parseControls } from '../control/defaults';
 import { newProject } from './create';
 import { PROJECT_FORMAT, PROJECT_VERSION, type MediaItem, type Project } from './schema';
 
@@ -27,9 +28,15 @@ export function parseProject(text: string): { project: Project; warnings: string
   const version = typeof o.version === 'number' ? o.version : 0;
   if (version > PROJECT_VERSION) throw new ProjectFormatError(`This project was saved by a newer CUTR (format ${version}; this one reads up to ${PROJECT_VERSION}).`);
   if (version < 1) throw new ProjectFormatError('This project file has no format version.');
-  const warnings: string[] = [];
   const base = newProject();
+  const warnings: string[] = [];
   const p = { ...base, ...(o as Partial<Project>) } as Project;
+  // version 1 had no creative controls: it opens FREE (exactly as it looked) and is saved as 2
+  if (version < 2) p.controls = legacyControls();
+  else p.controls = parseControls(o.controls, 'free');
+  if (version < 2) warnings.push('Opened a version 1 project: FRAME CONTROL is FREE, so it looks exactly as before.');
+  p.version = PROJECT_VERSION;
+  if (!Array.isArray(p.colourPersonalities)) p.colourPersonalities = [];
   p.director = { ...base.director, ...(p.director ?? {}) };
   p.director.controls = sanitiseControls(p.director.controls as unknown as Record<string, unknown>);
   if (typeof p.director.seed !== 'number' || !Number.isFinite(p.director.seed)) {

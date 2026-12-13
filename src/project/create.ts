@@ -2,6 +2,7 @@
 import type { SongAnalysis } from '../analysis/model';
 import { sectionLabel } from '../analysis/structure';
 import { NEUTRAL_CONTROLS } from '../director/controls';
+import { newControls } from '../control/defaults';
 import { PERSONALITY_BY_ID } from '../director/personalities';
 import type { TempoMapData } from '../timing/tempo';
 import { newId } from '../util/rng';
@@ -37,6 +38,8 @@ export function newProject(name = 'UNTITLED', personality = 'public-access'): Pr
     output: { aspect: '16:9', height: 720, fps: 30, quality: 0.7, previewHeight: 360 },
     personalities: [],
     notes: {},
+    controls: newControls('protected'),
+    colourPersonalities: [],
   };
 }
 

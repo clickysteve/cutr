@@ -1,5 +1,5 @@
 /**
- * The CUTR project format (version 1).
+ * The CUTR project format (version 2).
  *
  *   PROJECT
  *     SONG            the master audio (by content hash) and its editable timing
@@ -9,6 +9,8 @@
  *     DIRECTOR        personality, controls, seed, safety options
  *     SCENES          one per section
  *       SHOTS         a source, a look (BENDR parameters), a transition in, automation, events
+ *     CONTROLS        non-destructive overrides: Frame Control, Colour Lab, palettes, Director
+ *                     Rules, holds, reroll seeds (src/control/types.ts; version 2)
  *
  * Media and the song are referenced by id and content hash, never embedded: the bytes live in
  * IndexedDB (and in .cutr.zip bundles). The song analysis is derived data, cached by song hash
@@ -17,9 +19,10 @@
 import type { BendrPatch, EngineGlobals, ParamMap, TextPage } from '../bendr/types';
 import type { TempoMapData } from '../timing/tempo';
 import type { SectionKind } from '../analysis/model';
+import type { ProjectControls } from '../control/types';
 
 export const PROJECT_FORMAT = 'cutr';
-export const PROJECT_VERSION = 1;
+export const PROJECT_VERSION = 2;
 /**
  * Bump when the director's choices change for the same inputs. Projects keep the generator
  * version that made them; regenerating with a newer one may give a different arrangement.
@@ -116,7 +119,7 @@ export interface DirectorSettings {
 export type ShotSource =
   | { kind: 'pattern'; pattern: string }
   | { kind: 'synth'; shape: number; wave: number; col: number; gen: ParamMap }
-  | { kind: 'media'; mediaId: string; in: number; speed: number; reverse: boolean; freeze: boolean }
+  | { kind: 'media'; mediaId: string; in: number; speed: number; reverse: boolean; freeze: boolean; runout?: 'loop' | 'pingpong' | 'last' }
   | { kind: 'text'; text: Partial<TextPage> }
   | { kind: 'feed'; feed: string }
   | { kind: 'glsl'; code: string };
@@ -295,6 +298,10 @@ export interface Project {
   personalities: unknown[];
   /** CUTR-only notes about imported BENDR patches, keyed by media id */
   notes: Record<string, string>;
+  /** creative controls (version 2); absent in version 1, which means FREE framing and nothing else */
+  controls?: ProjectControls;
+  /** user colour personalities kept with the project */
+  colourPersonalities?: unknown[];
 }
 
 export const ASPECTS: Record<OutputSettings['aspect'], number> = { '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1, '4:3': 4 / 3 };

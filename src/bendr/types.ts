@@ -104,6 +104,8 @@ export interface EngineGlobals {
   flowField?: number;
   flowEdge?: number;
   keyChroma?: boolean;
+  /** BENDR's frame-stage edge handling: 0 blanking (black), 1 tile (wrap), 2 mirror */
+  edgeMode?: number;
   bus1?: [Channel, Channel];
   bus2?: [Channel, Channel];
 }
@@ -172,6 +174,39 @@ export interface BendrBridge {
   capturePatch(): BendrPatch;
   applyPatch(p: BendrPatch): void;
   bases(): { chan: Record<Channel, ParamMap>; master: ParamMap };
+  /** CUTR's finishing pass (Colour Lab), drawn after each render; null turns it off (API 2) */
+  setFinish(f: FinishUniforms | null): void;
+  /** the performance take a patch holds, after applyPatch (API 2) */
+  perfInfo(): { frames: number; len: number; keys: number };
 }
 
-export const BRIDGE_API_VERSION = 1;
+/** Uniforms of the finishing pass (see src/control/colour.ts Finish). */
+export interface FinishUniforms {
+  exposure: number;
+  gain: [number, number, number];
+  black: number;
+  white: number;
+  contrast: number;
+  bright: number;
+  gamma: number;
+  sat: number;
+  vib: number;
+  hue: number;
+  swap: number;
+  swapAmt: number;
+  iso: number;
+  isoAmt: number;
+  falseCol: number;
+  thresh: number;
+  spot: [number, number, number];
+  gradMap: number;
+  palMethod: number;
+  palAmt: number;
+  palSmooth: number;
+  ditherKind: number;
+  ditherAmt: number;
+  pal: number[];
+  palN: number;
+}
+
+export const BRIDGE_API_VERSION = 2;
