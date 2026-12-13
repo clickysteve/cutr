@@ -53,6 +53,7 @@ export function poolWindow(ws: Workspace, app: App, actions: { importMedia: () =
   }
 
   // properties (rebuilt on selection)
+  const PROPS_H = 124;
   const rows: { update(): void }[] = [];
   function buildProps(): void {
     props.replaceChildren();
@@ -95,6 +96,18 @@ export function poolWindow(ws: Workspace, app: App, actions: { importMedia: () =
       el('div', 'label small', props, [84, y + 3], 'SPEED');
       rows.push(new NumBox(props, [120, y, 50, 15], { label: 'Speed (percent)', tip: 'Playback speed, percent.', min: 10, max: 400, get: () => Math.round((item()?.speed ?? 1) * 100), set: (v) => setItem({ speed: v / 100 }, 'speed'), format: (v) => v + '%' }));
     }
+    if (m.kind === 'video' || m.kind === 'image') {
+      // framing, through BENDR's own frame transform (it adds to what the look does)
+      y += 19;
+      el('div', 'label small', props, [4, y + 3], 'SIZE');
+      rows.push(new NumBox(props, [30, y, 44, 15], { label: 'Size (percent)', tip: 'Scale the picture in the frame, percent. Above 100 crops in; below 100 shows the edges.', min: 13, max: 800, get: () => Math.round((item()?.scale ?? 1) * 100), set: (v) => setItem({ scale: v / 100 }, 'size'), format: (v) => v + '%' }));
+      el('div', 'label small', props, [78, y + 3], 'X');
+      rows.push(new NumBox(props, [88, y, 40, 15], { label: 'Position X (percent of the frame)', tip: 'Move the picture sideways, percent of the frame width (plus is right).', min: -100, max: 100, get: () => Math.round((item()?.x ?? 0) * 100), set: (v) => setItem({ x: v / 100 }, 'position') }));
+      el('div', 'label small', props, [132, y + 3], 'Y');
+      rows.push(new NumBox(props, [142, y, 40, 15], { label: 'Position Y (percent of the frame)', tip: 'Move the picture up or down, percent of the frame height (plus is up).', min: -100, max: 100, get: () => Math.round((item()?.y ?? 0) * 100), set: (v) => setItem({ y: v / 100 }, 'position') }));
+      el('div', 'label small', props, [186, y + 3], 'ROT');
+      rows.push(new NumBox(props, [206, y, 30, 15], { label: 'Rotation (degrees)', tip: 'Rotate the picture, degrees (plus is anticlockwise).', min: -180, max: 180, get: () => Math.round(item()?.rotation ?? 0), set: (v) => setItem({ rotation: v }, 'rotation') }));
+    }
     if (m.missing) new Button(props, [4, y + 22, 90, 15], 'RELINK…', { tip: 'Point at the file again.', onPress: () => actions.relink(m) });
   }
 
@@ -124,8 +137,8 @@ export function poolWindow(ws: Workspace, app: App, actions: { importMedia: () =
   function layout(): void {
     const w = win.o.w - 2, h = win.o.h - 18;
     tools.style.width = w + 'px';
-    Object.assign(list.style, { left: '0px', top: '20px', width: w + 'px', height: Math.max(40, h - 20 - 104) + 'px' });
-    Object.assign(props.style, { left: '0px', top: h - 104 + 'px', width: w + 'px', height: '104px' });
+    Object.assign(list.style, { left: '0px', top: '20px', width: w + 'px', height: Math.max(40, h - 20 - PROPS_H) + 'px' });
+    Object.assign(props.style, { left: '0px', top: h - PROPS_H + 'px', width: w + 'px', height: PROPS_H + 'px' });
   }
   ws.onResize('pool', layout);
   app.on((c) => {

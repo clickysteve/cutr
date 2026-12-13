@@ -76,10 +76,15 @@ export interface MediaItem {
   speed: number;
   reverse: boolean;
   freeze: boolean;
+  /** reserved: not used yet (crop by raising scale and moving x/y) */
   crop?: { x: number; y: number; w: number; h: number };
+  /** framing, applied through BENDR's source transform: 1 = fit the frame */
   scale: number;
+  /** offset as a fraction of the frame, plus is right */
   x: number;
+  /** offset as a fraction of the frame, plus is up */
   y: number;
+  /** degrees, plus is anticlockwise */
   rotation: number;
   /** how often the director picks it, 0..2 (1 normal) */
   weight: number;

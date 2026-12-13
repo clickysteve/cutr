@@ -19,7 +19,7 @@ import type { SongAnalysis } from '../analysis/model';
 import { featureMean } from '../analysis/model';
 import { clampParam, defaultOf, PARAM } from '../bendr/params';
 import type { BendrPatch, Channel, EngineGlobals, ParamMap } from '../bendr/types';
-import type { AutomationLane, Project, Scene, Shot, ShotEvent, ShotSource, Title } from '../project/schema';
+import type { AutomationLane, MediaItem, Project, Scene, Shot, ShotEvent, ShotSource, Title } from '../project/schema';
 import { Tempo } from '../timing/tempo';
 import { clamp } from '../util/rng';
 
@@ -172,12 +172,31 @@ export function sourceValue(tl: Timeline, lane: AutomationLane, t: number, shot:
   }
 }
 
-function baseParams(shot: Shot): ParamMap {
+function baseParams(shot: Shot, project: Project): ParamMap {
   const out: ParamMap = {};
   const pch = patchChannel(shot.patch);
   Object.assign(out, pch ?? shot.look.params);
   if (shot.source.kind === 'synth') Object.assign(out, shot.source.gen);
+  if (shot.source.kind === 'media') {
+    const src = shot.source;
+    const m = project.media.find((x) => x.id === src.mediaId);
+    if (m) applyFraming(out, m);
+  }
   return out;
+}
+
+/**
+ * A media item's framing (size, position, rotation) through BENDR's own frame transform
+ * (srcZoom, srcX, srcY, srcRot), added to whatever the look does with them, so a drift or a
+ * zoom in the look still moves the footage as framed.
+ */
+export function applyFraming(out: ParamMap, m: Pick<MediaItem, 'scale' | 'x' | 'y' | 'rotation'>): void {
+  const scale = m.scale > 0 ? m.scale : 1;
+  // BENDR magnifies by 8^srcZoom and moves by 1.5 x srcX of the frame
+  if (scale !== 1) out.srcZoom = clampParam('srcZoom', (out.srcZoom ?? 0) + Math.log(scale) / Math.log(8));
+  if (m.x) out.srcX = clampParam('srcX', (out.srcX ?? 0) + m.x / 1.5);
+  if (m.y) out.srcY = clampParam('srcY', (out.srcY ?? 0) + m.y / 1.5);
+  if (m.rotation) out.srcRot = clampParam('srcRot', (out.srcRot ?? 0) + m.rotation / 180);
 }
 
 /** The channel parameters an applied BENDR patch carries for the shot (the edited channel). */
@@ -190,7 +209,7 @@ export function patchChannel(patch: BendrPatch | undefined): ParamMap | null {
 /** Shot parameters at t: look (or applied patch) + source generator settings + automation. */
 export function shotParams(tl: Timeline, ts: TimelineShot, t: number): ParamMap {
   const shot = ts.shot;
-  const params = baseParams(shot);
+  const params = baseParams(shot, tl.project);
   for (const lane of shot.automation) {
     if (!lane.enabled || !lane.target.startsWith('ch.')) continue;
     const id = lane.target.slice(3);

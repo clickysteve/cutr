@@ -68,10 +68,9 @@ These are planned (Phases 2 to 3) and are not presented in the interface as work
 - Stems as analysis and modulation sources. The project format has a place for them; the
   interface does not offer them yet.
 - Footage analysis (brightness, motion and cut detection inside imported clips) to guide the
-  director. Footage is used, weighted and treated (in point, speed, reverse, freeze, loop), but
-  not analysed.
-- Crop, scale, position and rotation of footage (the project format has the fields; there is
-  no control for them yet).
+  director. Footage is used, weighted, treated (in point, speed, reverse, freeze, loop) and
+  framed (size, position, rotation), but not analysed.
+- A separate crop rectangle for footage. Cropping is done by raising SIZE and moving X and Y.
 - The director choosing looks from BENDR patches in the media pool. Patches can be applied to a
   shot by hand (BENDR > Apply Patch from Pool to Shot uses the first patch in the pool).
 - Moving shots to a different place on the timeline (split, resize by dragging a cut,
