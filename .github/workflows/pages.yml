@@ -1,0 +1,48 @@
+# Test, build and deploy CUTR to GitHub Pages (static site; no server).
+# Runs only for main (after review and merge) or by hand. Any failure stops the deploy.
+# The custom domain (cutr.allmyfriendsaresynths.com, public/CNAME) also needs the repository's
+# Pages settings and a DNS record; neither is changed by this workflow.
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # builds the BENDR engine page, type-checks and bundles; relative asset paths, so the
+      # same build works at the custom domain and under /cutr/
+      - run: npm run build
+      - run: npm test
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

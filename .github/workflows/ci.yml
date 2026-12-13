@@ -1,0 +1,33 @@
+# Test CUTR on every push and pull request: types, unit tests, build, then the browser tests
+# against the real BENDR engine in headless Chromium (software WebGL), including an export
+# decoded and checked with ffprobe/ffmpeg.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run engine
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx vite build
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --trace off
+        env:
+          CI: 'true'

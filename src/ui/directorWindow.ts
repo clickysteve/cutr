@@ -23,7 +23,7 @@ export function directorWindow(ws: Workspace, app: App, extra: { editPersonality
   });
   const editBtn = new Button(b, [280, 3, 84, 15], 'EDIT…', { tip: 'Edit, copy, save, import or export personalities.', onPress: () => extra.editPersonality() });
   void editBtn;
-  const blurb = el('div', 'blurb', b, [6, 22, 358, 24]);
+  const blurb = el('div', 'blurb', b, [6, 22, 358, 28]);
 
   const ranges: RangeBar[] = [];
   CONTROLS.forEach((c, i) => {

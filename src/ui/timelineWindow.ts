@@ -498,10 +498,11 @@ export function timelineWindow(ws: Workspace, app: App, hooks: { openInspector: 
     for (const l of st.lanes) {
       c.fillStyle = colors.ink;
       c.fillRect(0, l.y + l.hh - 1, w, 1);
-      text(c, l.name, 4, l.y + Math.min(8, l.hh / 2));
+      // the ruler's head shows the tempo instead of its name when there is one
+      if (l.id === 'ruler' && !tl.tempo.free && p.song) text(c, `${tl.tempo.bpmAt(t0).toFixed(1)} BPM`, 4, l.y + Math.min(8, l.hh / 2), HEAD - 6);
+      else text(c, l.name, 4, l.y + Math.min(8, l.hh / 2));
     }
     c.fillRect(HEAD - 1, 0, 1, bottom);
-    if (!tl.tempo.free && p.song) text(c, `${tl.tempo.bpmAt(t0).toFixed(1)} BPM`, 4, L.ruler.y + L.ruler.hh / 2 + 4, HEAD - 6);
 
     // scrollbar
     const d = duration();

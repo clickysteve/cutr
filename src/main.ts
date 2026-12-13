@@ -543,7 +543,6 @@ window.addEventListener('keydown', (e) => {
   if (rendering) return;
   switch (k) {
     case ' ':
-      if (t.closest?.('.btn, .mbutton') && false) return;
       e.preventDefault();
       if (!e.repeat) void togglePlay(app);
       return;

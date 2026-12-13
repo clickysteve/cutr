@@ -56,7 +56,7 @@ export class App {
   timeline: Timeline = buildTimeline(this.project, null);
   history = new History();
   selection: { shots: Set<string>; scenes: Set<string>; region: { start: number; end: number } | null } = { shots: new Set(), scenes: new Set(), region: null };
-  status = 'LOAD A SONG (drop an audio file anywhere, or FILE > LOAD SONG). PRESS DIRECT. GET A MUSIC VIDEO.';
+  status = 'LOAD A SONG (drop an audio file anywhere, or SONG > LOAD SONG). PRESS DIRECT. GET A MUSIC VIDEO.';
   busy: Busy | null = null;
   engine: BendrEngine | null = null;
   engineError: string | null = null;

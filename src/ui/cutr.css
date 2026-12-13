@@ -95,7 +95,7 @@
   position: absolute;
   font-size: 8px;
   font-family: var(--font-tiny);
-  line-height: 10px;
+  line-height: 9px;
   white-space: normal;
   overflow: hidden;
 }
