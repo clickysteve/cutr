@@ -17,7 +17,7 @@ import { parsePersonality } from './director/personalities';
 import type { MediaItem } from './project/schema';
 import { deleteShot, splitShot } from './timeline/edit';
 import { bendrEditor } from './ui/bendrEditor';
-import { alertDialog, closeDialog, confirmDialog, dialogOpen, promptDialog } from './ui/dialogs';
+import { alertDialog, closeDialog, confirmDialog, dialogOpen, openDialog, promptDialog } from './ui/dialogs';
 import { directorWindow } from './ui/directorWindow';
 import { el, esc, setTip, view } from './ui/dom';
 import { chooseFiles, saveFile } from './ui/files';
@@ -47,8 +47,10 @@ interface Prefs {
   reducedMotion: boolean;
   tooltips: boolean;
   preroll: number;
+  /** look at new shots after a director command and retake broken ones */
+  pictureCheck: boolean;
 }
-const prefs: Prefs = { reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, tooltips: true, preroll: 1, ...(JSON.parse(localStorage.getItem('cutr.prefs') ?? '{}') as Partial<Prefs>) };
+const prefs: Prefs = { reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, tooltips: true, preroll: 1, pictureCheck: true, ...(JSON.parse(localStorage.getItem('cutr.prefs') ?? '{}') as Partial<Prefs>) };
 const savePrefs = () => localStorage.setItem('cutr.prefs', JSON.stringify(prefs));
 
 // ------------------------------------------------------------------ screen
@@ -72,6 +74,7 @@ document.body.classList.toggle('reduced-motion', prefs.reducedMotion);
 // ------------------------------------------------------------------ model
 const app = new App();
 app.preview.prerollSeconds = prefs.preroll;
+app.pictureCheck = prefs.pictureCheck;
 (window as unknown as { cutr: App }).cutr = app; // for the browser tests and the curious
 const alertBox = (html: string) => void alertDialog(screen, html);
 
@@ -288,8 +291,7 @@ async function recentDialog(): Promise<void> {
   const list = await app.recent();
   if (!list.length) return alertBox('No recent projects in this browser yet.');
   const pick = await new Promise<string | null>((res) => {
-    void import('./ui/dialogs').then(({ openDialog }) =>
-      openDialog<string | null>(screen, '<b>RECENT PROJECTS</b> (kept in this browser)', [{ label: 'Cancel', value: null }], null, (box) => {
+    void openDialog<string | null>(screen, '<b>RECENT PROJECTS</b> (kept in this browser)', [{ label: 'Cancel', value: null }], null, (box) => {
         for (const r of list) {
           const row = el('div', 'recent-row', box);
           row.textContent = `${r.name}  ${r.song ? '(' + r.song + ')' : ''}  ${new Date(r.modified).toLocaleString()}`;
@@ -299,8 +301,7 @@ async function recentDialog(): Promise<void> {
             res(r.id);
           });
         }
-      }).then((v) => res(v)),
-    );
+      }).then((v) => res(v));
   });
   if (pick && !(await app.openRecent(pick))) alertBox('That project is no longer in this browser\'s storage.');
 }
@@ -429,6 +430,16 @@ const MENUS: Menu[] = [
       cmdItem('less'),
       cmdItem('evolve'),
       cmdItem('surprise'),
+      { sep: true },
+      {
+        label: 'Check Picture',
+        disabled: () => !app.project.scenes.length || !app.driver,
+        action: () => {
+          const sel = app.selection.shots.size ? [...app.selection.shots] : app.project.scenes.flatMap((sc) => sc.shots.map((s) => s.id));
+          void app.checkPicture(sel);
+        },
+      },
+      { label: 'Check Picture After Each Command', checked: () => prefs.pictureCheck, action: () => { prefs.pictureCheck = !prefs.pictureCheck; app.pictureCheck = prefs.pictureCheck; savePrefs(); } },
       { sep: true },
       { label: 'Personalities…', action: () => void personalityDialog(screen, app) },
       { label: 'Reduced Flashing', checked: () => app.project.director.reducedFlashing, action: () => app.setReducedFlashing(!app.project.director.reducedFlashing) },

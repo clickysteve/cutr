@@ -128,3 +128,41 @@ test('a project saves and opens again with the same video', async ({ page }) => 
   expect(out.audio).toBe(true);
   expect(out.sections).toBeGreaterThan(0);
 });
+
+test('the picture check finds a black shot and retakes it', async ({ page }) => {
+  await openApp(page);
+  await page.keyboard.press('d');
+  await page.waitForFunction(() => window.cutr.project.scenes.length > 0);
+  // after a command it checks the shots the command made: RESHOOT one scene with it on
+  await page.evaluate(() => {
+    const app = window.cutr;
+    app.pictureCheck = true;
+    app.selectScene(app.project.scenes[2]!.id);
+    app.command('reshoot');
+  });
+  await page.waitForFunction(() => /Picture check/.test(window.cutr.status) && !window.cutr.checking, null, { timeout: 200_000 });
+  expect(await page.evaluate(() => window.cutr.status)).toMatch(/RESHOOT.*Picture check: \d+ shots looked at/);
+  expect(await page.evaluate(() => window.cutr.history.undoLabel)).toBe('RESHOOT');
+
+  const r = await page.evaluate(async () => {
+    const app = window.cutr;
+    app.pictureCheck = false;
+    // plant a black shot: black type on black, no effects
+    const p = JSON.parse(JSON.stringify(app.project)) as typeof app.project;
+    // a shot with nothing laid over it (a title or a flash would rightly count as picture)
+    const clear = (a: number, b: number) => !p.titles.some((t) => t.start < b && t.end > a) && !p.scenes.some((sc) => sc.events.some((e) => e.time < b && e.time + e.duration > a));
+    const sh = p.scenes.flatMap((sc) => sc.shots).find((x) => x.start > 2 && x.end - x.start > 1.5 && clear(x.start - 0.5, x.end))!;
+    sh.source = { kind: 'text', text: { body: ' ', ink: '#000000', bg: '#000000' } };
+    sh.look.params = {};
+    sh.automation = [];
+    app.commit(p, 'plant a black shot');
+    const res = await app.checkPicture([sh.id]);
+    const after = app.project.scenes.flatMap((s) => s.shots).find((s) => s.id === sh.id)!;
+    return { res, takeBefore: sh.take, takeAfter: after.take, source: after.source.kind, status: app.status };
+  });
+  expect(r.res).not.toBeNull();
+  expect(r.res!.retaken, JSON.stringify(r)).toBeGreaterThanOrEqual(1);
+  expect(r.takeAfter).toBeGreaterThan(r.takeBefore);
+  expect(r.res!.faults.find((f) => f.fault === 'black')).toBeUndefined();
+  expect(r.status).toMatch(/retaken \(\d+ black/);
+});

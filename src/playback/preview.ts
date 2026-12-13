@@ -41,6 +41,10 @@ export class Preview {
   onFrame: (f: FrameState) => void = () => {};
   onTick: (t: number) => void = () => {};
   onEnd: () => void = () => {};
+  /** something else is using the engine (the picture check): render nothing until released */
+  held = false;
+  /** asked before playback starts, so whoever holds the engine can let go of it */
+  beforePlay: () => Promise<void> = async () => {};
 
   constructor(private driver: EngineDriver | null) {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -77,6 +81,7 @@ export class Preview {
 
   async play(from = this.offset): Promise<void> {
     if (!this.buffer) return;
+    await this.beforePlay();
     if (this.ctx.state === 'suspended') await this.ctx.resume();
     this.stopNode();
     const t0 = Math.max(0, Math.min(from, this.duration - 0.01));
@@ -159,7 +164,7 @@ export class Preview {
   /** Render the frame at t, after rendering up to prerollSeconds of the frames leading to it. */
   async prerollTo(t: number): Promise<void> {
     const tl = this.timeline, d = this.driver;
-    if (!tl || !d) return;
+    if (!tl || !d || this.held) return;
     const target = frameOf(t, this.fps);
     const f = evaluate(tl, timeOf(target, this.fps));
     await d.prepare(f);

@@ -10,8 +10,14 @@ declare global {
 export const SONG = '/e2e/fixtures/song.wav';
 
 /** Open CUTR with the fixture song loaded and analysed, and BENDR running. */
-export async function openApp(page: Page, song = SONG): Promise<void> {
+export async function openApp(page: Page, song = SONG, opts: { pictureCheck?: boolean } = {}): Promise<void> {
   const errors: string[] = [];
+  // The picture check renders in the background after DIRECT; tests that drive the engine
+  // themselves turn it off so the two do not take turns with it. Its own test turns it on.
+  await page.addInitScript((on) => {
+    const p = JSON.parse(localStorage.getItem('cutr.prefs') ?? '{}') as Record<string, unknown>;
+    localStorage.setItem('cutr.prefs', JSON.stringify({ ...p, pictureCheck: on }));
+  }, opts.pictureCheck ?? false);
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(song ? `/?song=${song}` : '/');
   await page.waitForFunction(() => !!window.cutr && (!!window.cutr.engine || !!window.cutr.engineError), null, { timeout: 60_000 });

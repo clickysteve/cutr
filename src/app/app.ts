@@ -20,7 +20,8 @@ import { History } from '../project/history';
 import { parseProject, serializeProject } from '../project/io';
 import { KvStore } from '../project/kv';
 import { ASPECTS, type ControlId, type Project } from '../project/schema';
-import { buildTimeline, type FrameState, type Timeline } from '../timeline/evaluate';
+import { buildTimeline, evaluate, frameOf, timeOf, type FrameState, type Timeline } from '../timeline/evaluate';
+import { FAULT_WORDS, judgeShot, measurePicture, probeTimes, SAME_DISTANCE, thumbDistance, type PictureFault, type PictureStats } from '../director/sanity';
 import type { AnalysisMessage, AnalysisRequest } from '../workers/analysis.worker';
 
 export type Change = 'project' | 'selection' | 'song' | 'analysis' | 'status' | 'transport' | 'engine' | 'busy';
@@ -81,6 +82,7 @@ export class App {
     this.preview = new Preview(null);
     this.preview.onTick = () => this.emit('transport');
     this.preview.onEnd = () => this.emit('transport');
+    this.preview.beforePlay = () => this.claimEngine();
     try {
       const raw = JSON.parse(localStorage.getItem(LS_PERSONALITIES) ?? '[]') as unknown[];
       this.saved = raw.flatMap((r) => {
@@ -351,10 +353,132 @@ export class App {
     }
     const ms = Math.round(performance.now() - t0);
     const label = id === 'surprise' ? 'SURPRISE ME' : id.toUpperCase();
+    const before = this.project;
     this.commit(next, label, { regenerated: ['direct', 'redirect', 'surprise', 'evolve'].includes(id) });
     const shots = next.scenes.reduce((n, s) => n + s.shots.length, 0);
     const warn = flashRisk(next.director.controls, next.director.reducedFlashing);
-    this.say(`${label}: ${next.scenes.length} scenes, ${shots} shots, ${next.titles.length} titles (${findPersonality(next.director.personality, this.custom).name}, seed ${next.director.seed}, ${ms} ms).${warn ? ' ' + warn : ''}`);
+    const summary = `${label}: ${next.scenes.length} scenes, ${shots} shots, ${next.titles.length} titles (${findPersonality(next.director.personality, this.custom).name}, seed ${next.director.seed}, ${ms} ms).${warn ? ' ' + warn : ''}`;
+    this.say(summary);
+    if (this.pictureCheck && id !== 'lock') {
+      const old = new Set(before.scenes.flatMap((sc) => sc.shots));
+      const changed = this.project.scenes.flatMap((sc) => sc.shots).filter((sh) => !old.has(sh)).map((sh) => sh.id);
+      if (changed.length) void this.checkPicture(changed, summary);
+    }
+  }
+
+  // ---------------------------------------------------------------- picture check
+
+  /** Check new shots after a director command (OPTIONS > PICTURE CHECK). */
+  pictureCheck = true;
+  private check: { cancel: boolean; done: Promise<void> } | null = null;
+
+  get checking(): boolean {
+    return !!this.check;
+  }
+
+  /** Stop the picture check, if one is running, and wait until the engine is free. */
+  async claimEngine(): Promise<void> {
+    const c = this.check;
+    if (!c) return;
+    c.cancel = true;
+    await c.done;
+  }
+
+  /**
+   * Render the given shots from their onsets at preview resolution, look at two frames of
+   * each, and retake the shots that come out black, blown out, featureless or the same as the
+   * shot before (src/director/sanity.ts). Up to three rounds; locked and hand-edited shots are
+   * reported, never changed. The retakes join the undo step of the command that made the
+   * shots, and stop as soon as anything else changes the project or wants the engine.
+   */
+  async checkPicture(shotIds: string[], prefix = ''): Promise<{ checked: number; retaken: number; faults: { id: string; fault: PictureFault }[] } | null> {
+    const driver = this.driver;
+    if (!driver || !this.engine || !this.project.song) return null;
+    await this.claimEngine();
+    const token = { cancel: false, done: Promise.resolve() };
+    let finish!: () => void;
+    token.done = new Promise<void>((r) => (finish = r));
+    this.check = token;
+    this.preview.pause();
+    this.preview.held = true;
+    const probe = document.createElement('canvas');
+    probe.width = 64;
+    probe.height = 36;
+    const px = probe.getContext('2d', { willReadFrequently: true })!;
+    const grab = (): PictureStats => {
+      px.drawImage(driver.engine.canvas, 0, 0, probe.width, probe.height);
+      return measurePicture(px.getImageData(0, 0, probe.width, probe.height).data, probe.width, probe.height);
+    };
+    const fps = this.project.output.fps;
+    const counts: Partial<Record<PictureFault, number>> = {};
+    let retaken = 0, checked = 0;
+    let lastFaults: { id: string; fault: PictureFault }[] = [];
+    let todo = new Set(shotIds);
+    const stopped = (p: Project) => token.cancel || this.project !== p;
+    try {
+      driver.invalidate();
+      for (let round = 0; round < 3 && todo.size; round++) {
+        const project = this.project;
+        const tl = this.timeline;
+        const list = tl.shots.filter((s) => todo.has(s.shot.id));
+        const seen = new Map<string, PictureStats[]>();
+        let n = 0;
+        for (const ts of list) {
+          if (stopped(project)) return null;
+          this.setBusy({ label: round ? `Checking the picture again (round ${round + 1})` : 'Checking the picture', fraction: n++ / list.length });
+          const times = probeTimes(ts.shot, fps);
+          if (!times.length) continue;
+          const want = new Set(times.map((t) => frameOf(t, fps)));
+          const last = Math.max(...want);
+          const stats: PictureStats[] = [];
+          for (let k = frameOf(ts.onset, fps); k <= last; k++) {
+            if (stopped(project)) return null;
+            const f = evaluate(tl, timeOf(k, fps));
+            await driver.prepare(f);
+            await driver.render(f, k, 1 / fps, { exact: true });
+            if (want.has(k)) stats.push(grab());
+          }
+          seen.set(ts.shot.id, stats);
+          checked++;
+          await new Promise((r) => setTimeout(r, 0));
+        }
+        // what is wrong with each shot: itself, or the cut into it shows nothing
+        const faults: { id: string; fault: PictureFault }[] = [];
+        for (let i = 0; i < tl.shots.length; i++) {
+          const ts = tl.shots[i]!;
+          const st = seen.get(ts.shot.id);
+          if (!st?.length) continue;
+          const own = judgeShot(st);
+          if (own) { faults.push({ id: ts.shot.id, fault: own }); continue; }
+          const prev = i > 0 ? seen.get(tl.shots[i - 1]!.shot.id) : undefined;
+          if (prev?.length && thumbDistance(prev.at(-1)!.thumb, st[0]!.thumb) < SAME_DISTANCE) faults.push({ id: ts.shot.id, fault: 'same' });
+        }
+        lastFaults = faults;
+        const fixable = faults.filter((f) => {
+          const sh = tl.shots.find((s) => s.shot.id === f.id)?.shot;
+          return sh && !sh.locked && !sh.edited;
+        });
+        if (!fixable.length || round === 2) break;
+        for (const f of fixable) counts[f.fault] = (counts[f.fault] ?? 0) + 1;
+        const next = runCommand('retake', project, this.analysis, { shots: fixable.map((f) => f.id) }, this.custom);
+        retaken += fixable.length;
+        // no undo step of its own: the retakes are part of what the command made
+        this.commit(next, null);
+        driver.invalidate();
+        todo = new Set(fixable.map((f) => f.id));
+      }
+      const what = Object.entries(counts).map(([k, v]) => `${v} ${FAULT_WORDS[k as PictureFault]}`).join(', ');
+      const left = lastFaults.length ? ` Still ${lastFaults.length === 1 ? 'one shot' : lastFaults.length + ' shots'} ${lastFaults.length === 1 ? 'is' : 'are'} ${[...new Set(lastFaults.map((f) => FAULT_WORDS[f.fault]))].join(' / ')} (locked, edited, or three takes did not fix it).` : '';
+      this.say(`${prefix ? prefix + ' ' : ''}Picture check: ${checked} shots looked at${retaken ? `, ${retaken} retaken (${what})` : ', all fine'}.${left}`);
+      return { checked, retaken, faults: lastFaults };
+    } finally {
+      this.setBusy(null);
+      this.preview.held = false;
+      driver.invalidate();
+      this.check = null;
+      finish();
+      if (!token.cancel) this.preview.refresh();
+    }
   }
 
   savePersonality(p: Personality): void {

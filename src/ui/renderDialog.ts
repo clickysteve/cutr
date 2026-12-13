@@ -112,6 +112,7 @@ export async function renderDialog(screen: HTMLElement, app: App, preset?: Range
 }
 
 async function runExport(screen: HTMLElement, app: App, o: Parameters<typeof exportVideo>[3], plan: CodecPlan, stream: FileSystemWritableFileStream | null, name: string): Promise<void> {
+  await app.claimEngine();
   app.preview.stop();
   rendering = true;
   const ctrl = new AbortController();
@@ -158,6 +159,7 @@ async function runExport(screen: HTMLElement, app: App, o: Parameters<typeof exp
 }
 
 async function exportStill(screen: HTMLElement, app: App, w: number, h: number): Promise<void> {
+  await app.claimEngine();
   app.preview.stop();
   try {
     const png = await renderStill(app.driver!, app.timeline, app.preview.time, app.project.output.fps, w, h);
