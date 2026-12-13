@@ -1,0 +1,355 @@
+/* CUTR's own rules, on top of the Slop Factory 1-bit language in style.css. */
+
+.engine-host {
+  position: fixed;
+  left: -5000px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+/* a disabled button: dithered, not faded */
+.btn.disabled {
+  color: var(--ink);
+  background-image: var(--lightgrey);
+  background-size: 4px 4px;
+  opacity: 0.55;
+}
+.label.small {
+  font-size: 8px;
+  font-family: var(--font-tiny);
+  white-space: nowrap;
+}
+.label.wrap,
+.label.small.wrap {
+  white-space: normal;
+  line-height: 10px;
+}
+.ctl-label {
+  cursor: default;
+}
+
+/* window resize grip: three diagonal lines in the corner */
+.grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  cursor: nwse-resize;
+  z-index: 3;
+  background: linear-gradient(135deg, transparent 0 45%, var(--ink) 45% 52%, transparent 52% 64%, var(--ink) 64% 71%, transparent 71% 83%, var(--ink) 83% 90%, transparent 90%);
+}
+
+/* ------------------------------------------------------------ monitor */
+.monitor-stage {
+  position: absolute;
+  background: var(--desktop);
+  overflow: hidden;
+}
+.monitor-canvas,
+.monitor-overlay {
+  position: absolute;
+  image-rendering: auto;
+  background: #000;
+}
+.monitor-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: transparent;
+  font-size: 18px;
+  letter-spacing: 2px;
+  text-align: center;
+  padding: 12px;
+  white-space: normal;
+  pointer-events: none;
+}
+.monitor-overlay[hidden] {
+  display: none;
+}
+.transport {
+  position: absolute;
+  left: 0;
+  height: 18px;
+  border-top: 1px solid var(--ink);
+  background: var(--paper);
+}
+.transport .tc,
+.transport .stats {
+  position: absolute;
+  top: 4px;
+  font-family: var(--font-tiny);
+  font-size: 8px;
+  white-space: nowrap;
+}
+.transport .stats {
+  width: 128px;
+  text-align: right;
+}
+
+/* ------------------------------------------------------------ director */
+.blurb {
+  position: absolute;
+  font-size: 8px;
+  font-family: var(--font-tiny);
+  line-height: 10px;
+  white-space: normal;
+  overflow: hidden;
+}
+.note {
+  position: absolute;
+  font-size: 8px;
+  font-family: var(--font-tiny);
+  line-height: 10px;
+  white-space: normal;
+}
+.note.warn {
+  background: var(--ink);
+  color: var(--paper);
+  padding: 1px 3px;
+}
+.btn.direct {
+  font-size: 16px;
+  letter-spacing: 6px;
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--ink);
+}
+@keyframes cutr-pulse {
+  0%,
+  49% {
+    background: var(--paper);
+    color: var(--ink);
+  }
+  50%,
+  100% {
+    background: var(--selection);
+    color: var(--paper);
+  }
+}
+.btn.direct.pulse {
+  animation: cutr-pulse 1.2s steps(1) infinite;
+}
+.reduced-motion .btn.direct.pulse {
+  animation: none;
+  background: var(--selection);
+  color: var(--paper);
+}
+.reduced-motion * {
+  transition: none !important;
+}
+
+/* ------------------------------------------------------------ timeline */
+.tl-tools,
+.pool-tools,
+.bendr-tools {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 20px;
+  border-bottom: 1px solid var(--ink);
+  background: var(--paper);
+}
+.tl-info {
+  position: absolute;
+  top: 5px;
+  font-family: var(--font-tiny);
+  font-size: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tl-canvas {
+  position: absolute;
+  image-rendering: pixelated;
+  outline: none;
+}
+.tl-canvas:focus-visible {
+  outline: 1px dotted var(--ink);
+  outline-offset: -2px;
+}
+
+/* ------------------------------------------------------------ media pool */
+.pool-list {
+  position: absolute;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--ink);
+}
+.pool-row {
+  display: flex;
+  gap: 4px;
+  padding: 2px;
+  border-bottom: 1px solid var(--ink);
+  cursor: default;
+  height: 42px;
+}
+.pool-row.sel {
+  background: var(--selection);
+  color: var(--paper);
+}
+.pool-row.excluded .meta {
+  text-decoration: line-through;
+}
+.pool-row .thumb {
+  flex: 0 0 64px;
+  height: 36px;
+  border: 1px solid var(--ink);
+  background: #000 center / cover no-repeat;
+  color: #fff;
+  font-size: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  image-rendering: auto;
+}
+.pool-row .meta {
+  font-family: var(--font-tiny);
+  font-size: 8px;
+  line-height: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pool-props {
+  position: absolute;
+}
+.bendr-host {
+  position: absolute;
+  background: #000;
+}
+
+/* ------------------------------------------------------------ status bar */
+#statusbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 20px;
+  background: var(--paper);
+  border-top: 1px solid var(--ink);
+  z-index: 9000;
+}
+#statusbar .stext {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  right: 340px;
+  font-family: var(--font-tiny);
+  font-size: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#statusbar .storage {
+  position: absolute;
+  right: 92px;
+  top: 6px;
+  width: 150px;
+  text-align: right;
+  font-family: var(--font-tiny);
+  font-size: 8px;
+  white-space: nowrap;
+}
+#statusbar .busy {
+  position: absolute;
+  right: 248px;
+  top: 5px;
+  width: 86px;
+  height: 10px;
+  border: 1px solid var(--ink);
+}
+#statusbar .busy[hidden] {
+  display: none;
+}
+#statusbar .busy .fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+}
+.btn.renderbtn {
+  letter-spacing: 1px;
+}
+
+/* ------------------------------------------------------------ dialogs */
+.mdialog .drow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 3px 0;
+}
+.mdialog .dlabel {
+  width: 90px;
+  font-size: 9px;
+}
+.mdialog .dinfo {
+  margin-top: 8px;
+  font-weight: 400;
+  white-space: normal;
+  line-height: 11px;
+  font-size: 9px;
+}
+.mdialog .msel {
+  position: relative;
+  height: 15px;
+}
+.mdialog .progress {
+  position: relative;
+  height: 12px;
+  border: 1px solid var(--ink);
+  margin-top: 8px;
+}
+.mdialog .progress .fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+}
+.mdialog .render-preview {
+  display: block;
+  margin: 6px 0;
+  background: #000;
+  image-rendering: auto;
+}
+.progressbox {
+  z-index: 30000;
+}
+.mjson {
+  width: 100%;
+  height: 340px;
+  font-family: monospace;
+  font-size: 10px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  resize: none;
+  white-space: pre;
+}
+.recent-row {
+  padding: 3px 2px;
+  border-bottom: 1px solid var(--ink);
+  font-weight: 400;
+  cursor: default;
+}
+.recent-row:hover,
+.recent-row:focus {
+  background: var(--selection);
+  color: var(--paper);
+  outline: none;
+}
+
+/* dropping files on the screen */
+#screen.dropping::after {
+  content: 'DROP: SONG, FOOTAGE, STILLS, PATCHES, LYRICS, PROJECTS';
+  position: absolute;
+  inset: 40px;
+  border: 2px dashed var(--paper);
+  color: var(--paper);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  z-index: 50000;
+  pointer-events: none;
+}
