@@ -175,7 +175,7 @@ export class EngineDriver {
     if (f.bends) b.setBends(f.bends.held, f.bends.ch);
     else b.setBends({}, f.live[0]?.ch ?? 'A');
     b.seed(hash32(this.seed(), 'frame', frame));
-    const ok = b.render(f.time, dt);
+    const ok = b.render(f.time, dt, frame);
     b.unseed();
     this.lastFrame = frame;
     this.rendered++;

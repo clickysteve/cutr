@@ -20,7 +20,9 @@
  *   activeChan, frameNo, ctxLost, busSrc, mixMode, mixBlend, mixKey, wipeInv, mixMode2,
  *   mixBlend2, mixKey2, wipeInv2, mixModeM, mixBlendM, mixKeyM, wipeInvM, meltMode,
  *   meltMode2, meltModeM, fbWrap, fbMirror, fbBlend, fbNL, fbInvert, fbFlip, outModel,
- *   osdMode, ilMode, flowField, flowEdge, mixTopo, morphA, morphB, toast
+ *   osdMode, ilMode, flowField, flowEdge, mixTopo, morphA, morphB, toast, makeRT (wrapped),
+ *   shakeT, shakeOff, beatPhase, beatCount, chaosState, spikeV, mods, modVal, anaPrev,
+ *   anaWasOn, mdAvg, motionPeak, cutV, fieldPrev, fieldOut
  */
 (function () {
   'use strict';
@@ -38,6 +40,7 @@
       PRESETS: typeof PRESETS, BENDS: typeof BENDS, bendHeld: typeof bendHeld, stillHeld: typeof stillHeld,
       MIXMODES: typeof MIXMODES, MIXBLENDS: typeof MIXBLENDS, MIXKEYS: typeof MIXKEYS, FONTS: typeof FONTS,
       GEN_SHAPES: typeof GEN_SHAPES, busSrc: typeof busSrc, canvas: typeof canvas, gl: typeof gl,
+      makeRT: typeof makeRT,
     };
     var missing = [];
     for (var k in need) if (need[k] === 'undefined') missing.push(k);
@@ -55,10 +58,51 @@
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
   var nativeRandom = Math.random;
+
+  // A render target BENDR allocates lazily starts transparent black, but one it has flushed is
+  // opaque black, so the first frame after an allocation came out different from the same frame
+  // after a flush. Clear new targets the way a flush does, so the two are the same state.
+  if (typeof makeRT === 'function') {
+    var nativeMakeRT = makeRT;
+    makeRT = function (w, h, float16) {
+      var rt = nativeMakeRT(w, h, float16);
+      if (rt) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+      return rt;
+    };
+  }
+  var frameSeed = 1, seeded = false;
   function seed(n) {
-    rngState = n >>> 0;
+    frameSeed = n >>> 0;
+    rngState = frameSeed;
+    seeded = true;
     Math.random = mulberry32;
   }
+  function unseed() { seeded = false; Math.random = nativeRandom; }
+
+  // One random stream per stage. BENDR's modulators draw a varying number of random numbers
+  // depending on their own history (a chaos target that comes due, a spike, a sample-and-hold
+  // wrap), and each channel's sync model does the same. On one shared stream that shifted every
+  // number drawn after it, so a channel's picture depended on things it never reads. Each stage
+  // now starts its own stream from (frame seed, stage).
+  function restream(stage) {
+    if (!seeded) return;
+    var h = Math.imul(frameSeed ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(stage + 1, 0xc2b2ae35);
+    rngState = (h ^ (h >>> 13)) >>> 0;
+  }
+  function wrapStage(name, stageOf, after) {
+    if (typeof window[name] !== 'function') return;
+    var native = window[name];
+    window[name] = function () {
+      if (!after) restream(stageOf(arguments));
+      var r = native.apply(this, arguments);
+      if (after) restream(stageOf(arguments));
+      return r;
+    };
+  }
+  // after the modulators: whatever they drew, the rest of the frame starts clean
+  wrapStage('updateMod', function () { return 1; }, true);
+  wrapStage('updateSyncChannel', function (a) { return 10 + CHANNELS.indexOf(a[0]); }, false);
+  wrapStage('renderChannel', function (a) { return 20 + CHANNELS.indexOf(a[0]); }, false);
 
   // ------------------------------------------------------------------ helpers
   function clampParam(p, v) {
@@ -85,6 +129,8 @@
     autoGain[ch] = 1;
     vrollpos[ch] = 0; humpos[ch] = 0;
     delete syncState[ch];
+    if (typeof shakeT !== 'undefined') shakeT[ch] = 0;
+    if (typeof shakeOff !== 'undefined' && shakeOff[ch]) { shakeOff[ch].x = 0; shakeOff[ch].y = 0; }
     var S = SRC[ch];
     S.glslFrame = 0;
   }
@@ -190,6 +236,38 @@
     bus1: function (v) { busSrc.b1 = [v[0], v[1]]; }, bus2: function (v) { busSrc.b2 = [v[0], v[1]]; },
   };
 
+  /**
+   * Every buffer that carries a picture from one frame to the next: BENDR's own flush (feedback,
+   * frame stores, phosphor, frame ring, bus history) plus the interlace field store, which
+   * BENDR's flush leaves alone.
+   */
+  // BENDR's modulation sources (LFOs, envelopes, chaos, spike, beat clock, content analysis)
+  // run on from wherever they were. CUTR drives no BENDR routes during playback, but a
+  // reset should still mean the same thing every time.
+  function resetModState() {
+    if (typeof beatPhase !== 'undefined') { beatPhase = 0; beatCount = 0; }
+    if (typeof chaosState !== 'undefined') { chaosState.cur = 0; chaosState.target = 0; chaosState.timer = 0; }
+    if (typeof spikeV !== 'undefined') spikeV = 0;
+    if (typeof mods !== 'undefined') {
+      for (var i = 0; i < mods.length; i++) {
+        var m = mods[i];
+        if (m.type === 'lfo') { m.phase = 0; m.snh = 0; m.lastPh = 0; m.d = 0; }
+        else if (m.type === 'env') { m.level = 0; m.stage = 'd'; m.prevGate = false; m.gate = false; m.avg = 0; m.beat = 0; }
+      }
+    }
+    if (typeof modVal !== 'undefined') for (var k in modVal) modVal[k] = 0;
+    if (typeof anaPrev !== 'undefined') { anaPrev.fill(0); anaWasOn = false; mdAvg = 0.02; motionPeak = 0.05; cutV = 0; }
+  }
+
+  function flushAllState() {
+    resetModState();
+    flushBuffers();
+    for (var c = 0; c < CHANNELS.length; c++) flushChannel(CHANNELS[c]);
+    if (typeof fieldPrev !== 'undefined' && fieldPrev) clearRT(fieldPrev);
+    if (typeof fieldOut !== 'undefined' && fieldOut) clearRT(fieldOut);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
   var api = {
     apiVersion: API_VERSION,
     mode: MODE,
@@ -245,8 +323,7 @@
       routes = [];
       morphA = null; morphB = null;
       for (var b in bendHeld) { bendHeld[b] = false; bendMix[b] = 0; }
-      flushBuffers();
-      for (var c = 0; c < CHANNELS.length; c++) flushChannel(CHANNELS[c]);
+      flushAllState();
       bumpParams();
     },
 
@@ -292,7 +369,7 @@
       flushChannel(ch);
       SRC[ch].patClock = clock || 0;
     },
-    flushAll: function () { flushBuffers(); for (var c = 0; c < CHANNELS.length; c++) flushChannel(CHANNELS[c]); },
+    flushAll: function () { flushAllState(); },
     setClock: function (ch, t) { SRC[ch].patClock = t; },
 
     /** Audio analysis for this frame, 0..1.5 like BENDR's own band followers. */
@@ -350,11 +427,17 @@
     },
 
     seed: seed,
-    unseed: function () { Math.random = nativeRandom; },
+    unseed: unseed,
 
     /** Render one frame at engine time `now` after `dt` seconds. */
-    render: function (now, dt) {
+    /**
+     * Render one frame. `frame` (optional) sets BENDR's frame counter first: its shaders' per-frame
+     * noise (u_frame), the interlace field parity and the frame-hold effect all read it, so the
+     * same frame number gives the same picture however many frames were rendered before.
+     */
+    render: function (now, dt, frame) {
       if (ctxLost) return false;
+      if (typeof frame === 'number' && isFinite(frame)) frameNo = Math.max(0, Math.floor(frame));
       renderFrame(now, dt);
       return true;
     },

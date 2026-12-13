@@ -167,7 +167,7 @@ export interface BendrBridge {
   videoState(ch: Channel): { readyState: number; time: number; duration: number; paused: boolean; w: number; h: number };
   seed(n: number): void;
   unseed(): void;
-  render(now: number, dt: number): boolean;
+  render(now: number, dt: number, frame?: number): boolean;
   stats(): { frameNo: number; w: number; h: number; ctxLost: boolean };
   capturePatch(): BendrPatch;
   applyPatch(p: BendrPatch): void;
