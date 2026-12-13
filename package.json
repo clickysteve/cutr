@@ -19,7 +19,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "fixture": "node scripts/make-fixture.mjs",
+    "fixture": "node scripts/make-fixture.ts",
     "check": "npm run typecheck && npm test && npm run build && npm run test:e2e"
   },
   "devDependencies": {
