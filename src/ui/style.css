@@ -1,0 +1,1283 @@
+/* Adapted from The Breakery (https://github.com/clickysteve/the-breakery, MIT), src/ui/style.css: the Slop Factory 1-bit visual language. CUTR-specific rules are in cutr.css. */
+/*
+ * Slop Factory visual language (shared with emmm): 1-bit Atari ST / Macintosh windows.
+ * Black desktop, white windows with 1px black frames, bold titles in a tab with a slanted
+ * right edge, dithered greys, inverted selections. Everything is drawn in a fixed logical
+ * coordinate space (the "screen") which is scaled to fit the browser window.
+ */
+@import '@fontsource/tiny5/400.css';
+@import '@fontsource/silkscreen/400.css';
+
+:root {
+  /* Colour roles. These defaults are the Classic palette; src/ui/palette.ts overrides them
+     (and gives each functional area its own --ink) when another palette is chosen. */
+  --desktop: #000;
+  --ink: #000;
+  --paper: #fff;
+  --dim: #000;
+  --activity: #000;
+  --selection: #000;
+  --hits: #000;
+  --edits: #000;
+  --font: 'Tiny5', 'Geneva', 'Chicago', system-ui, sans-serif;
+  --font-tiny: 'Silkscreen', 'Tiny5', monospace;
+  /* 1-bit fills (2×2 logical-pixel cells) */
+  --grey: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='2' shape-rendering='crispEdges'%3E%3Crect width='1' height='1' fill='%23000'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%23000'/%3E%3C/svg%3E");
+  --lightgrey: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Crect width='1' height='1' fill='%23000'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%23000'/%3E%3C/svg%3E");
+  --dots: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Crect x='1' y='1' width='1' height='1' fill='%23000'/%3E%3C/svg%3E");
+  --hatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Crect x='3' y='0' width='1' height='1' fill='%23000'/%3E%3Crect x='2' y='1' width='1' height='1' fill='%23000'/%3E%3Crect x='1' y='2' width='1' height='1' fill='%23000'/%3E%3Crect x='0' y='3' width='1' height='1' fill='%23000'/%3E%3C/svg%3E");
+  --whitegrey: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='2' shape-rendering='crispEdges'%3E%3Crect width='1' height='1' fill='%23fff'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%23fff'/%3E%3C/svg%3E");
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--desktop);
+  color: var(--ink);
+  overflow: hidden;
+  font-family: var(--font);
+  -webkit-font-smoothing: none;
+  font-smooth: never;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  background: var(--desktop);
+}
+
+/* The logical screen. Its pixel size is set from JS; it is scaled to fit. */
+#screen {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  background: var(--desktop);
+  overflow: hidden;
+  image-rendering: pixelated;
+  font-size: 10px;
+  line-height: 1;
+}
+
+/* SVG shapes without their own fill (text, pattern cells) draw in the ink colour */
+svg {
+  fill: var(--ink);
+}
+
+.fill-grey {
+  background-image: var(--grey);
+  background-size: 2px 2px;
+  image-rendering: pixelated;
+}
+.fill-lightgrey {
+  background-image: var(--lightgrey);
+  background-size: 4px 4px;
+}
+.fill-dots {
+  background-image: var(--dots);
+  background-size: 4px 4px;
+}
+.fill-hatch {
+  background-image: var(--hatch);
+  background-size: 4px 4px;
+}
+
+/* ------------------------------------------------------------ menu bar */
+#menubar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  height: 15px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--ink);
+  display: flex;
+  align-items: stretch;
+  font-weight: 600;
+  font-size: 10px;
+  z-index: 10000;
+}
+#menubar .menu {
+  position: relative;
+  padding: 0 7px;
+  display: flex;
+  align-items: center;
+  cursor: default;
+}
+#menubar .menu.open {
+  background: var(--selection);
+  color: var(--paper);
+}
+#menubar .menu.logo {
+  font-weight: 600;
+  letter-spacing: -0.5px;
+}
+#menubar .status {
+  /* one line, never wrapping under the menus: a long message ends in an ellipsis (its tooltip has all of it) */
+  margin-left: auto;
+  padding: 0 6px;
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  line-height: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+  font-size: 9px;
+}
+#menubar .status.report {
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+/* WILDCARD REPORT: the grouped before → after list, scrolling when long */
+.wreport {
+  max-height: 230px;
+  overflow: auto;
+  border: 1px solid var(--ink);
+  padding: 3px 5px;
+  font-size: 9px;
+}
+.wreport .wgroup {
+  font-weight: 700;
+  margin-top: 4px;
+}
+.wreport .wgroup:first-child {
+  margin-top: 0;
+}
+.wreport .wrow {
+  display: grid;
+  grid-template-columns: 40% 1fr;
+  gap: 4px;
+  padding-left: 6px;
+}
+.wreport .wrow > span:last-child {
+  overflow-wrap: anywhere;
+}
+.wreport-copy {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 9px;
+}
+.dropdown {
+  position: absolute;
+  top: 15px;
+  left: 0;
+  min-width: 150px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  box-shadow: 1px 1px 0 var(--ink);
+  padding: 1px 0;
+  z-index: 10001;
+}
+.dropdown .item {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 2px 6px 2px 12px;
+  white-space: nowrap;
+  position: relative;
+}
+.dropdown .item.checked::before {
+  content: '✓';
+  position: absolute;
+  left: 2px;
+}
+.dropdown .item:hover:not(.disabled) {
+  background: var(--selection);
+  color: var(--paper);
+}
+.dropdown .item.disabled {
+  color: var(--ink);
+  opacity: 1;
+  background-image: none;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 0;
+  text-decoration: none;
+  filter: none;
+}
+.dropdown .item.disabled span:first-child {
+  background: var(--grey);
+  -webkit-background-clip: text;
+  background-clip: text;
+  background-size: 2px 2px;
+}
+.dropdown .sep {
+  border-top: 1px dotted var(--ink);
+  margin: 2px 0;
+}
+.dropdown .key {
+  font-weight: 400;
+}
+
+/* ------------------------------------------------------------ windows */
+.mwin {
+  position: absolute;
+  /* each window on its own compositing layer: a flashing control repaints only its window,
+     which keeps the main thread (and so MIDI scheduling) free while playing */
+  will-change: transform;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  outline: 1px solid var(--paper);
+}
+.mwin.inverse {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--paper);
+}
+.mwin .titlebar {
+  position: relative;
+  height: 16px;
+  border-bottom: 1px solid var(--ink);
+  display: flex;
+  align-items: stretch;
+  cursor: default;
+  overflow: hidden;
+}
+.mwin .title {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 4px 0 6px;
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  background: var(--paper);
+  z-index: 1;
+}
+/* slanted edge of the title tab */
+.mwin .slant {
+  width: 16px;
+  position: relative;
+  flex: none;
+}
+.mwin .slant svg {
+  position: absolute;
+  inset: 0;
+}
+.mwin .close {
+  width: 13px;
+  flex: none;
+  position: relative;
+}
+.mwin .titlefill {
+  flex: 1;
+}
+.mwin.front .titlefill {
+  /* M draws nothing behind the tab; the front window gets a faint stripe so you know */
+}
+.mwin .body {
+  position: relative;
+}
+/* tabs in the title bar (MWindow `tabs`): each one a title tab with the slanted edge. The current
+   tab is plain paper and joins the body (no line under it); the others sit behind, dithered, with
+   the line under them. */
+.mwin .titlebar.tabbed {
+  border-bottom: none;
+}
+.titlebar.tabbed .titlefill,
+.titlebar.tabbed .mtab:not(.on) {
+  border-bottom: 1px solid var(--ink);
+}
+.mwin .mtab {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  height: 16px;
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  cursor: default;
+  background-image: var(--lightgrey);
+  background-size: 4px 4px;
+}
+.mwin .mtab + .mtab {
+  border-left: 1px solid var(--ink);
+}
+.mwin .mtab.on {
+  background: var(--paper);
+}
+.mwin .mtab-text {
+  display: flex;
+  align-items: center;
+  padding: 0 4px 0 6px;
+}
+.mwin .mtab:not(.on) .mtab-text {
+  font-weight: 400;
+}
+/* the label of a tab behind stays legible on its dither: a paper plate under the text */
+.mwin .mtab:not(.on) .mtab-text {
+  background: var(--paper);
+  margin: 3px 0 3px 3px;
+  padding: 0 3px;
+}
+.mwin .mtab-slant {
+  position: relative;
+  width: 16px;
+  flex: none;
+  background: var(--paper);
+}
+/* the slanted edge: the tab's own surface below the diagonal, the title bar's paper above it */
+.mwin .mtab-slant::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: inherit;
+  clip-path: polygon(0 0, 1px 0, 100% 100%, 0 100%);
+}
+.mwin .mtab:not(.on) .mtab-slant::before {
+  background-image: var(--lightgrey);
+  background-size: 4px 4px;
+}
+.mwin .mtab-slant svg {
+  position: absolute;
+  inset: 0;
+}
+.mwin .mtab:focus-visible {
+  outline: 1px dotted var(--ink);
+  outline-offset: -3px;
+}
+.mwin .pane {
+  position: absolute;
+}
+.mwin .pane[hidden] {
+  display: none;
+}
+
+/* ------------------------------------------------------------ generic controls */
+.num {
+  position: absolute;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  font-weight: 600;
+  font-size: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.num.inv,
+.inv {
+  background: var(--ink);
+  color: var(--paper);
+}
+.num.selected {
+  background: var(--selection);
+  color: var(--paper);
+}
+.num.held {
+  outline: 1px dotted var(--ink);
+}
+.label {
+  position: absolute;
+  font-size: 9px;
+  white-space: nowrap;
+  line-height: 9px;
+}
+.label.small {
+  font-size: 8px;
+}
+.label.tiny {
+  font-family: var(--font-tiny);
+  color: var(--dim);
+  font-size: 7px;
+  line-height: 7px;
+}
+.box {
+  position: absolute;
+  border: 1px solid var(--ink);
+}
+.btn {
+  position: absolute;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 10px;
+  cursor: default;
+}
+.btn.on {
+  background: var(--ink);
+  color: var(--paper);
+}
+.btn:active,
+.btn.pressed {
+  background: var(--ink);
+  color: var(--paper);
+}
+.arrow {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+}
+.arrow.on {
+  background: var(--ink);
+}
+.arrow svg {
+  position: absolute;
+  inset: 0;
+}
+
+.range {
+  position: absolute;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  overflow: hidden;
+}
+.range .fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.range .origin {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -1px;
+  background: var(--ink);
+}
+.range .cur {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--ink);
+  outline: 1px solid var(--paper);
+}
+
+/* dialogs / alerts */
+.mdialog {
+  position: absolute;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  outline: 1px solid var(--paper);
+  box-shadow: 0 0 0 3px var(--ink);
+  padding: 10px 12px;
+  z-index: 30000;
+  font-size: 10px;
+  line-height: 13px;
+}
+/* text fields stay editable and selectable inside the non-selectable screen */
+input.mtext,
+.mdialog input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.mdialog input[type='text'],
+.mdialog input[type='number'],
+input.mtext {
+  font: inherit;
+  font-size: 10px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 1px 3px;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.mbutton {
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: default;
+  font: inherit;
+  font-weight: 600;
+  font-size: 10px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 2px 10px;
+}
+.mbutton:active {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.monitor-log {
+  position: absolute;
+  font-family: var(--font-tiny);
+  font-size: 7px;
+  line-height: 8px;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------ GEM select (gemSelect.ts) */
+/* the closed control: a framed field with the pop-up triangle, in whatever palette is set */
+.msel {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 9px;
+  padding: 0 11px 0 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: default;
+  outline: none;
+}
+.msel-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* the pop-up triangle */
+.msel-arrow {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  margin-top: -2px;
+  width: 5px;
+  height: 3px;
+  background: var(--ink);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.msel:focus-visible {
+  outline: 1px dotted var(--ink);
+  outline-offset: 1px;
+}
+.msel.open {
+  background: var(--selection);
+  color: var(--paper);
+}
+.msel.open .msel-arrow {
+  background: var(--paper);
+}
+.msel.disabled {
+  border-style: dotted;
+  color: var(--dim);
+  background-image: var(--dots);
+  background-size: 4px 4px;
+}
+/* a select in a flow (a sample row, a dialog line) instead of at a place on the screen */
+.msel.srowsel {
+  position: relative;
+  flex: none;
+  font-size: 8px;
+  width: 58px;
+  height: 12px;
+}
+.importlist .srow .msel.srowsel {
+  width: 72px;
+}
+.msel.tailsel {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 14px;
+  font-size: 10px;
+}
+.msel-list {
+  position: absolute;
+  z-index: 35000;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  box-shadow: 1px 1px 0 var(--ink);
+  padding: 1px 0;
+  font-size: 10px;
+  line-height: 12px;
+  max-width: 340px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.msel.glist {
+  display: block;
+  padding: 1px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  font-size: 10px;
+  line-height: 12px;
+}
+.msel.glist:focus-visible {
+  outline-offset: -2px;
+}
+/* square scroll bars in the ink and paper colours (no native, rounded ones) */
+.msel-list::-webkit-scrollbar,
+.msel.glist::-webkit-scrollbar {
+  width: 7px;
+}
+.msel-list::-webkit-scrollbar-track,
+.msel.glist::-webkit-scrollbar-track {
+  background: var(--paper);
+  border-left: 1px solid var(--ink);
+}
+.msel-list::-webkit-scrollbar-thumb,
+.msel.glist::-webkit-scrollbar-thumb {
+  background: var(--ink);
+  border-radius: 0;
+  border-left: 1px solid var(--paper);
+}
+.msel-item {
+  position: relative;
+  padding: 2px 10px 2px 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.msel-item.checked::before {
+  content: '✓';
+  position: absolute;
+  left: 2px;
+}
+.msel-item.hot {
+  background: var(--selection);
+  color: var(--paper);
+}
+/* a list box tells hover, the keyboard cursor, the selection and the loaded entry apart */
+.msel.glist .msel-item.hot {
+  background: none;
+  color: var(--ink);
+}
+.msel.glist .msel-item[aria-selected='true'] {
+  background: var(--selection);
+  color: var(--paper);
+}
+.msel.glist .msel-item.hover {
+  outline: 1px dotted var(--ink);
+  outline-offset: -2px;
+}
+.msel.glist.focused .msel-item.hot {
+  outline: 1px dashed var(--ink);
+  outline-offset: -1px;
+}
+.msel.glist .msel-item[aria-selected='true'].hover,
+.msel.glist.focused .msel-item[aria-selected='true'].hot {
+  outline-color: var(--paper);
+}
+.msel-item.loaded::before {
+  content: '▸';
+  position: absolute;
+  left: 3px;
+}
+/* a disabled option reads in dither, as in the menus */
+.msel-item.disabled {
+  color: var(--ink);
+  -webkit-text-fill-color: transparent;
+  background-image: var(--grey);
+  background-size: 2px 2px;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.msel-group + .msel-group {
+  border-top: 1px dotted var(--ink);
+  margin-top: 1px;
+}
+.msel-head {
+  padding: 2px 6px 1px;
+  font-size: 8px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------ tooltips (tooltip.ts) */
+.mtip {
+  position: absolute;
+  z-index: 40000;
+  max-width: 230px;
+  padding: 2px 4px 3px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  box-shadow: 1px 1px 0 var(--ink);
+  font-size: 9px;
+  line-height: 11px;
+  white-space: pre-line;
+  pointer-events: none;
+}
+
+/* dialogs (dialogs.ts): the default button has the thick Macintosh ring */
+.mbutton.default {
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--ink);
+}
+.mbutton:focus-visible,
+.btn:focus-visible {
+  outline: 1px dotted var(--ink);
+  outline-offset: 2px;
+}
+.mbutton:disabled {
+  opacity: 0.4;
+}
+
+/* Windows menu: the window brought forward flashes its title twice */
+@keyframes mfront {
+  0%,
+  24%,
+  50%,
+  74% {
+    background: var(--selection);
+    color: var(--paper);
+  }
+  25%,
+  49%,
+  75%,
+  100% {
+    background: var(--paper);
+    color: var(--ink);
+  }
+}
+.mwin .title.flash-front {
+  animation: mfront 0.6s steps(1) 1;
+}
+
+/* ------------------------------------------------------------ direct numerical entry */
+/* a selected number box / range bar (click it, then type or ↑ ↓): clearly outlined */
+.num:focus,
+.range:focus {
+  outline: 2px solid var(--selection);
+  outline-offset: 1px;
+}
+.num.editing {
+  background: var(--paper);
+  color: var(--ink);
+  outline: 2px solid var(--selection);
+  outline-offset: 0;
+}
+.entrytext {
+  white-space: nowrap;
+  overflow: hidden;
+}
+/* the old value is shown inverted until the first key replaces it */
+.entrytext.whole {
+  background: var(--selection);
+  color: var(--paper);
+}
+/* caret */
+.entrytext::after {
+  content: '';
+  display: inline-block;
+  width: 1px;
+  height: 0.9em;
+  margin-left: 1px;
+  vertical-align: -1px;
+  background: var(--ink);
+  animation: mcaret 1s steps(1) infinite;
+}
+.entrytext.whole::after {
+  background: var(--paper);
+}
+@keyframes mcaret {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+.range.editing {
+  outline: 2px solid var(--selection);
+}
+.rangeentry {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 9px;
+  font-weight: 600;
+  z-index: 2;
+}
+/* refused input: a brief inversion; the value stays as it was */
+.refused {
+  animation: mrefuse 0.3s steps(1) 1;
+}
+@keyframes mrefuse {
+  0%,
+  49% {
+    filter: invert(1);
+  }
+  50%,
+  100% {
+    filter: none;
+  }
+}
+
+/* Keyboard Shortcuts window */
+.shortcuts {
+  font-size: 9px;
+  line-height: 11px;
+}
+.shortcuts table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 2px 0 8px;
+}
+.shortcuts td {
+  padding: 1px 4px 1px 0;
+  vertical-align: top;
+}
+.shortcuts td.k {
+  width: 112px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Trajectory: the current step's value */
+.num.tstep {
+  outline: 2px solid var(--activity);
+  outline-offset: -1px;
+}
+.label.cname {
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------ The Breakery */
+.bigbtn {
+  font-size: 13px;
+  letter-spacing: 1px;
+  box-shadow: 1px 1px 0 var(--ink);
+}
+/* disabled: a dotted frame on a faint dither; the label stays readable */
+.btn.disabled {
+  border-style: dotted;
+  color: var(--dim);
+  background-image: var(--dots);
+  background-size: 4px 4px;
+}
+.btn.small {
+  font-size: 8px;
+  font-weight: 400;
+}
+.range .val {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.range .val span {
+  background: var(--paper);
+  padding: 0 2px;
+  line-height: 9px;
+}
+.catrow {
+  position: absolute;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  font-size: 9px;
+  cursor: default;
+  border-bottom: 1px dotted var(--ink);
+}
+/* a drop target under a file drag: dotted inside the row or list */
+.catrow.droptarget,
+.samplelist.droptarget {
+  outline: 2px dotted var(--ink);
+  outline-offset: -2px;
+}
+.catrow.sel {
+  background: var(--selection);
+  color: var(--paper);
+}
+.catrow .cname {
+  width: 62px;
+  padding-left: 4px;
+  font-weight: 600;
+}
+.catrow .ccount {
+  width: 18px;
+  text-align: right;
+}
+.catrow .cstat {
+  flex: 1;
+  padding-left: 8px;
+  font-family: var(--font-tiny);
+  font-size: 7px;
+}
+.catrow .cstat.bad {
+  text-decoration: underline;
+}
+.samplelist {
+  position: absolute;
+  border: 1px solid var(--ink);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ink) var(--paper);
+}
+.srow {
+  position: relative;
+  height: 15px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 2px;
+  font-size: 9px;
+  border-bottom: 1px dotted var(--ink);
+}
+.srow .sname {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.srow .sname.bad {
+  text-decoration: line-through;
+}
+.srow .ibtn {
+  flex: none;
+  width: 13px;
+  height: 11px;
+  border: 1px solid var(--ink);
+  font-size: 8px;
+  line-height: 9px;
+  text-align: center;
+  cursor: default;
+}
+.srow .ibtn:active {
+  background: var(--ink);
+  color: var(--paper);
+}
+.empty-note {
+  position: absolute;
+  font-size: 9px;
+  line-height: 12px;
+  white-space: normal;
+}
+.droptarget-on #screen::after,
+.dropping {
+  outline: 3px dashed var(--ink);
+  outline-offset: -6px;
+}
+.statusline {
+  position: absolute;
+  font-size: 9px;
+  line-height: 11px;
+  white-space: normal;
+  overflow: hidden;
+}
+.card {
+  position: absolute;
+  font-family: var(--font-tiny);
+  font-size: 7px;
+  line-height: 9px;
+  white-space: nowrap;
+}
+.candidate {
+  position: absolute;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  cursor: default;
+}
+.candidate.current {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.candidate.queued {
+  outline: 1px dashed var(--ink);
+  outline-offset: 2px;
+}
+.candidate .clabel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 11px;
+  border-top: 1px solid var(--ink);
+  font-family: var(--font-tiny);
+  font-size: 8px;
+  line-height: 10px;
+  text-align: center;
+}
+.candidate.current .clabel {
+  background: var(--ink);
+  color: var(--paper);
+}
+.patternsvg {
+  position: absolute;
+}
+.patternsvg .hit {
+  cursor: pointer;
+}
+.mdialog .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+.mdialog label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.mdialog input[type='radio'],
+.mdialog input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: 0;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: var(--paper);
+  cursor: default;
+  position: relative;
+}
+/* checked: a filled square for a radio, a cross for a check box (ink on paper, any palette) */
+.mdialog input[type='radio']:checked::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  background: var(--ink);
+}
+.mdialog input[type='checkbox']:checked::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(45deg, transparent calc(50% - 0.6px), var(--ink) calc(50% - 0.6px), var(--ink) calc(50% + 0.6px), transparent calc(50% + 0.6px)),
+    linear-gradient(-45deg, transparent calc(50% - 0.6px), var(--ink) calc(50% - 0.6px), var(--ink) calc(50% + 0.6px), transparent calc(50% + 0.6px));
+}
+.mdialog input[type='radio']:focus-visible,
+.mdialog input[type='checkbox']:focus-visible,
+.mdialog input[type='text']:focus-visible,
+.mdialog input[type='number']:focus-visible,
+input.mtext:focus-visible {
+  outline: 1px dotted var(--ink);
+  outline-offset: 1px;
+}
+
+/* ------------------------------------------------------------ The Breakery 0.2 */
+/* SOLO / MUTE beside the pattern rows */
+.btn.sm {
+  font-size: 7px;
+  line-height: 7px;
+  padding: 0;
+}
+/* a MUTE that a SOLO elsewhere overrides (SOLO wins): shown, but crossed out */
+.btn.sm.on.overridden {
+  background: var(--paper);
+  color: var(--ink);
+  text-decoration: line-through;
+  border-style: dashed;
+}
+/* the sample-selection setting beside each sample (●, weight, layer, turn, hit count) */
+.srow .wslot {
+  flex: none;
+  position: relative;
+  width: 16px;
+  height: 11px;
+  font-size: 8px;
+  line-height: 11px;
+  text-align: center;
+  font-family: var(--font-tiny);
+}
+.srow .wslot.pickable {
+  cursor: pointer;
+  font-family: inherit;
+}
+.srow .wslot .num.wnum {
+  font-size: 8px;
+}
+/* import review and favourites lists inside a dialog */
+.samplelist.importlist {
+  position: relative;
+  max-height: 210px;
+  margin-top: 4px;
+}
+
+/* ------------------------------------------------------------ The Breakery 0.3 */
+/* a section heading inside a panel */
+.label.head {
+  font-size: 8px;
+  font-weight: 600;
+}
+.rule {
+  position: absolute;
+  height: 0;
+  border-top: 1px dotted var(--ink);
+}
+/* MIXER: one grid, so every row, heading and the master line up by construction */
+.mixgrid {
+  position: absolute;
+  display: grid;
+  grid-template-columns: 62px minmax(96px, 1fr) 92px 36px 36px 96px;
+  /* headings, thirteen channels, the rule, the master */
+  grid-template-rows: 9px repeat(13, 14px) 5px 15px;
+  column-gap: 6px;
+  row-gap: 1px;
+  align-items: center;
+}
+.mixgrid .cell {
+  position: relative;
+  height: 13px;
+}
+.mixgrid .cell > .range,
+.mixgrid .cell > .btn {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+.mixgrid .mhead {
+  font-family: var(--font-tiny);
+  font-size: 7px;
+  line-height: 7px;
+  align-self: end;
+  padding-bottom: 1px;
+}
+.mixgrid .mname {
+  font-size: 9px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mixgrid .mname.silent {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+.mixgrid .msep {
+  grid-column: 1 / -1;
+  height: 0;
+  border-top: 1px solid var(--ink);
+  align-self: center;
+}
+.mixgrid .span2 {
+  grid-column: span 2;
+}
+/* a level meter: dithered scale, the level drawn solid over it, a clip mark at the right */
+.meter {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 10px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  overflow: hidden;
+}
+.meter.half {
+  height: 6px;
+}
+.meter.half + .meter.half {
+  top: 8px;
+}
+.meter .mfill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  background: var(--activity);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+.meter .mtick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dotted var(--ink);
+}
+/* a setting that does nothing at the moment (ROLL GENERATION off, ALL TRACKS chosen): dotted, dithered, still usable */
+.inactive {
+  border-style: dotted !important;
+}
+.range.inactive .fill {
+  background-image: var(--lightgrey);
+  background-size: 4px 4px;
+}
+.btn.on.inactive {
+  background: var(--paper);
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+/* PATTERN: a track name is a button that selects the track for REGEN TRACK. Selected: a dashed
+   frame and a solid bar on its left (a selected hit has a solid frame; SOLO and MUTE invert). */
+.label.trackname {
+  cursor: pointer;
+  padding: 1px 0 0 2px;
+  box-sizing: border-box;
+}
+.label.trackname.trksel {
+  outline: 1px dashed var(--ink);
+  box-shadow: inset 2px 0 0 var(--ink);
+  padding-left: 4px;
+}
+
+/* Phase 17: PAINT. Hovered: the name is underlined; chosen for painting: framed in the selection
+   colour with a ✎ mark (not colour alone); previewing: the ▶ turns solid and shows ♪. */
+.srow .sname.paintable {
+  cursor: pointer;
+}
+.srow:hover .sname.paintable {
+  text-decoration: underline dotted;
+}
+.srow.paint {
+  outline: 2px solid var(--selection);
+  outline-offset: -2px;
+}
+.srow.paint .sname {
+  font-weight: 600;
+}
+.srow .ibtn.auditioning {
+  background: var(--ink);
+  color: var(--paper);
+}
+/* the cell the next click in the PATTERN grid fills */
+.gridhover {
+  outline: 1px dotted var(--selection);
+  outline-offset: -1px;
+  background: transparent;
+}
+/* the TAKEAWAY file name builder: numbered down each column, one column when narrow */
+.nameparts {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px 10px;
+  font-size: 9px;
+}
+.namebox {
+  container-type: inline-size;
+}
+@container (max-width: 300px) {
+  .nameparts {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none !important;
+  }
+}
