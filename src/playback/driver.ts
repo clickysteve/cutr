@@ -48,6 +48,9 @@ export function sourceSig(s: ShotSource): string {
 export class EngineDriver {
   private loaded = new Map<Channel, Loaded>();
   private pending = new Map<Channel, Promise<boolean>>();
+  /** the latest load started on each channel (an older one finishing late must not win) */
+  private loadGen = new Map<Channel, number>();
+  private loads = 0;
   private lastFrame = -1;
   /** frames rendered since the last reset (for stats) */
   rendered = 0;
@@ -71,6 +74,7 @@ export class EngineDriver {
   invalidate(): void {
     this.loaded.clear();
     this.pending.clear();
+    this.loadGen.clear();
     this.lastFrame = -1;
   }
 
@@ -100,14 +104,24 @@ export class EngineDriver {
     if (cur && cur.sig === sig && cur.key === st.key) return Promise.resolve(cur.ok);
     const pend = this.pending.get(st.ch);
     if (pend && cur?.key === st.key) return pend;
+    const gen = ++this.loads;
+    this.loadGen.set(st.ch, gen);
     const p = (async () => {
       let ok = false;
       if (cur && cur.sig === sig) ok = cur.ok;
       else {
         const es = await this.toEngineSource(st.source);
-        // a missing file shows BENDR's static rather than a stale picture
-        ok = es ? await this.bridge.setSource(st.ch, es) : await this.bridge.setSource(st.ch, { kind: 'pattern', pattern: 'static' });
+        try {
+          ok = es ? await this.bridge.setSource(st.ch, es) : false;
+        } catch (e) {
+          console.warn(`CUTR: channel ${st.ch} could not load its source:`, e);
+          ok = false;
+        }
+        // a missing or undecodable file shows BENDR's static rather than a stale picture
+        if (!ok && this.loadGen.get(st.ch) === gen) await this.bridge.setSource(st.ch, { kind: 'pattern', pattern: 'static' });
       }
+      // a newer load on this channel (another shot) took over while this one ran: leave it be
+      if (this.loadGen.get(st.ch) !== gen) return ok;
       this.loaded.set(st.ch, { key: st.key, sig, onset: Number.NaN, ok });
       this.pending.delete(st.ch);
       return ok;

@@ -146,6 +146,8 @@
         if (done) return; done = true;
         v.removeEventListener('loadeddata', onOk); v.removeEventListener('error', onErr);
         clearTimeout(timer);
+        // another source took the channel before this one loaded: it did not load, but no error
+        if (v.src !== url) return res(false);
         ok ? res(true) : rej(err || new Error('video did not load'));
       };
       var onOk = function () { fin(true); };
@@ -157,8 +159,15 @@
   function waitImage(img, url) {
     return new Promise(function (res, rej) {
       if (img.complete && img.naturalWidth > 0 && img.src === url) return res(true);
-      img.onload = function () { res(true); };
-      img.onerror = function () { rej(new Error('this browser cannot decode the image')); };
+      // listeners, not onload: a second still on the channel must not orphan this promise
+      var fin = function (ok) {
+        img.removeEventListener('load', onOk); img.removeEventListener('error', onErr);
+        if (img.src !== url) return res(false); // superseded by another still
+        ok ? res(true) : rej(new Error('this browser cannot decode the image'));
+      };
+      var onOk = function () { fin(true); };
+      var onErr = function () { fin(false); };
+      img.addEventListener('load', onOk); img.addEventListener('error', onErr);
     });
   }
 
@@ -192,7 +201,8 @@
         S.stillAnim = !!src.animated;
         S.stillDirty = true;
         S.name = src.name || 'still';
-        mediaLoads[ch] = waitImage(S.img, url).then(function () {
+        mediaLoads[ch] = waitImage(S.img, url).then(function (ok) {
+          if (!ok) return false;
           S.stillDirty = true;
           S.aspect = (S.img.naturalWidth || 16) / (S.img.naturalHeight || 9);
           return true;

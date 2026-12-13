@@ -46,6 +46,9 @@ export interface RecentEntry {
   song: string | null;
 }
 
+/** raster height the picture check renders at */
+const CHECK_HEIGHT = 180;
+
 export class App {
   project: Project = newProject();
   analysis: SongAnalysis | null = null;
@@ -82,7 +85,7 @@ export class App {
     this.preview = new Preview(null);
     this.preview.onTick = () => this.emit('transport');
     this.preview.onEnd = () => this.emit('transport');
-    this.preview.beforePlay = () => this.claimEngine();
+    this.preview.beforePlay = () => this.stopCheck();
     try {
       const raw = JSON.parse(localStorage.getItem(LS_PERSONALITIES) ?? '[]') as unknown[];
       this.saved = raw.flatMap((r) => {
@@ -376,12 +379,27 @@ export class App {
     return !!this.check;
   }
 
-  /** Stop the picture check, if one is running, and wait until the engine is free. */
-  async claimEngine(): Promise<void> {
+  /** Stop the picture check, if one is running, and wait until it has let go of the engine. */
+  async stopCheck(): Promise<void> {
     const c = this.check;
     if (!c) return;
     c.cancel = true;
     await c.done;
+  }
+
+  /**
+   * Take the engine for offline work (an export, a still): stop the picture check and the
+   * preview and wait for any frame they are rendering. Give it back with releaseEngine().
+   */
+  async claimEngine(): Promise<void> {
+    await this.stopCheck();
+    await this.preview.hold();
+  }
+
+  releaseEngine(): void {
+    this.preview.release();
+    this.applyPreviewRaster();
+    this.preview.refresh();
   }
 
   /**
@@ -394,13 +412,13 @@ export class App {
   async checkPicture(shotIds: string[], prefix = ''): Promise<{ checked: number; retaken: number; faults: { id: string; fault: PictureFault }[] } | null> {
     const driver = this.driver;
     if (!driver || !this.engine || !this.project.song) return null;
+    // an export or still has the engine: leave it alone
+    if (this.preview.held && !this.check) return null;
     await this.claimEngine();
     const token = { cancel: false, done: Promise.resolve() };
     let finish!: () => void;
     token.done = new Promise<void>((r) => (finish = r));
     this.check = token;
-    this.preview.pause();
-    this.preview.held = true;
     const probe = document.createElement('canvas');
     probe.width = 64;
     probe.height = 36;
@@ -416,6 +434,10 @@ export class App {
     let todo = new Set(shotIds);
     const stopped = (p: Project) => token.cancel || this.project !== p;
     try {
+      // the check measures a 64 x 36 thumbnail: a small raster is plenty and several times
+      // cheaper (the preview raster comes back in finally)
+      const o = this.project.output;
+      driver.setRaster(Math.min(CHECK_HEIGHT, o.previewHeight), ASPECTS[o.aspect]);
       driver.invalidate();
       for (let round = 0; round < 3 && todo.size; round++) {
         const project = this.project;
@@ -426,7 +448,8 @@ export class App {
         for (const ts of list) {
           if (stopped(project)) return null;
           this.setBusy({ label: round ? `Checking the picture again (round ${round + 1})` : 'Checking the picture', fraction: n++ / list.length });
-          const times = probeTimes(ts.shot, fps);
+          const next = tl.shots[tl.shots.indexOf(ts) + 1];
+          const times = probeTimes(ts.shot, fps, next?.onset);
           if (!times.length) continue;
           const want = new Set(times.map((t) => frameOf(t, fps)));
           const last = Math.max(...want);
@@ -473,8 +496,8 @@ export class App {
       return { checked, retaken, faults: lastFaults };
     } finally {
       this.setBusy(null);
-      this.preview.held = false;
-      driver.invalidate();
+      this.preview.release();
+      this.applyPreviewRaster();
       this.check = null;
       finish();
       if (!token.cancel) this.preview.refresh();

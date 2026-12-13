@@ -45,8 +45,8 @@ runs everything below in order.
 | Command | What it covers |
 | --- | --- |
 | `npm run typecheck` | Strict TypeScript over the app, tests and scripts. |
-| `npm test` | Vitest unit tests (`test/`): FFT; onsets, tempo, beats, downbeats, section boundaries, repetition groups and kinds on a synthetic song with known answers (`src/analysis/fixture.ts`), at several tempos and sample rates, plus a beatless drone; the tempo map in all three modes, snapping, downbeat moves and tap tempo; seeded randomness; the director (every ingredient and treatment parameter is a real BENDR parameter in range, determinism for the same inputs and seed, cuts on the grid and on the drop, minimum shot length and reduced flashing limits, related looks for repeated sections, every personality at control extremes, free time); selective regeneration (RETAKE, RESHOOT, region DIRECT, MUTATE, REMIX, MORE/LESS) and locks and hand edits surviving REDIRECT, DIRECT and SURPRISE ME; timeline evaluation (channel rotation, transition faders, automation staying in range, statelessness, the title layer); hand edits keeping shots tiling; project files, lyrics (plain and LRC, placement), content hashes, relinking and portable bundles; the picture check's measuring and judging. |
-| `npm run test:e2e` | Playwright browser tests (`e2e/`) against the real app and the real BENDR engine in headless Chromium with software WebGL: the adapter contract and a repeatable render; load song, DIRECT, picture on screen, playback advancing; commands, selection, locks, undo/redo and shortcuts not firing while typing; timeline selection and regions; save and reopen; the picture check finding and retaking a planted black shot; RENDER to a file that is then decoded with ffprobe/ffmpeg (size, frame count, audio stream, duration, the picture changing, and A/V sync by cross-correlating the picture's brightness envelope with the soundtrack); and a region render reproducing a full render bit for bit. |
+| `npm test` | Vitest unit tests (`test/`): FFT; onsets, tempo, beats, downbeats, section boundaries, repetition groups and kinds on a synthetic song with known answers (`src/analysis/fixture.ts`), at several tempos and sample rates, plus a beatless drone; the tempo map in all three modes, snapping, downbeat moves and tap tempo; seeded randomness; the director (every ingredient and treatment parameter is a real BENDR parameter in range, determinism for the same inputs and seed, cuts on the grid and on the drop, minimum shot length and reduced flashing limits, related looks for repeated sections, every personality at control extremes, free time); selective regeneration (RETAKE, RESHOOT, region DIRECT, MUTATE, REMIX, MORE/LESS) and locks and hand edits surviving REDIRECT, DIRECT and SURPRISE ME; timeline evaluation (channel rotation, transition faders, automation staying in range, statelessness, the title layer); hand edits keeping shots tiling; project files, lyrics (plain and LRC, placement), content hashes, relinking and portable bundles; the picture check's measuring, judging and probe times; footage framing (size, position and rotation onto BENDR's source transform). |
+| `npm run test:e2e` | Playwright browser tests (`e2e/`) against the real app and the real BENDR engine in headless Chromium with software WebGL: the adapter contract and a repeatable render; load song, DIRECT, picture on screen, playback advancing; commands, selection, locks, undo/redo and shortcuts not firing while typing; timeline selection and regions; save and reopen; the picture check finding and retaking a planted black shot (with a fixed seed, so the run time is the same every run); importing a still into the media pool and setting its size, position and rotation from the pool window; RENDER to a file that is then decoded with ffprobe/ffmpeg (size, frame count, audio stream, duration, the picture changing, and A/V sync by cross-correlating the exported soundtrack with the song); and a region render reproducing a full render bit for bit. |
 
 The fixture song (`e2e/fixtures/song.wav`, 72 s at 120 BPM with an intro, drops, choruses, a
 breakdown and an outro) is generated on demand by `e2e/global-setup.ts`:
@@ -55,8 +55,14 @@ breakdown and an outro) is generated on demand by `e2e/global-setup.ts`:
 npm run fixture
 ```
 
-The browser tests are slow under software rendering (a few minutes). They start their own dev
-server on port 5219, or reuse one already running there.
+The browser tests run under software rendering: about a minute and a half on a 4-core machine,
+and several times longer on a GitHub Actions runner, which has no GPU. The two heaviest tests
+(the picture check and RENDER) are marked slow, which triples their time limit. They start
+their own dev server on port 5219, or reuse one already running there.
+
+Tests that drive the exporter or the driver directly call `app.claimEngine()` first and
+`app.releaseEngine()` after, as the RENDER dialog does, so the preview is not rendering into the
+engine at the same time.
 
 ## Layout
 

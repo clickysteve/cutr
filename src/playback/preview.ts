@@ -41,8 +41,10 @@ export class Preview {
   onFrame: (f: FrameState) => void = () => {};
   onTick: (t: number) => void = () => {};
   onEnd: () => void = () => {};
-  /** something else is using the engine (the picture check): render nothing until released */
+  /** something else is using the engine (picture check, export): render nothing until released */
   held = false;
+  /** engine work under way (a pre-roll, a playback frame), so hold() can wait for it */
+  private inflight = new Set<Promise<unknown>>();
   /** asked before playback starts, so whoever holds the engine can let go of it */
   beforePlay: () => Promise<void> = async () => {};
 
@@ -79,13 +81,37 @@ export class Preview {
     this.gain.gain.value = v;
   }
 
+  private track<T>(p: Promise<T>): Promise<T> {
+    this.inflight.add(p);
+    const done = () => this.inflight.delete(p);
+    p.then(done, done);
+    return p;
+  }
+
+  /**
+   * Stop using the engine and wait until no frame of ours is still being rendered, so another
+   * user (an export, a still) starts from a quiet engine. Nothing renders until release().
+   */
+  async hold(): Promise<void> {
+    this.pause();
+    this.held = true;
+    this.pendingSeek = null;
+    while (this.inflight.size) await Promise.allSettled([...this.inflight]);
+  }
+
+  release(): void {
+    this.held = false;
+  }
+
   async play(from = this.offset): Promise<void> {
     if (!this.buffer) return;
     await this.beforePlay();
+    // an export or still has the engine: playing now would render into it
+    if (this.held) return;
     if (this.ctx.state === 'suspended') await this.ctx.resume();
     this.stopNode();
     const t0 = Math.max(0, Math.min(from, this.duration - 0.01));
-    await this.prerollTo(t0);
+    await this.track(this.prerollTo(t0));
     const n = this.ctx.createBufferSource();
     n.buffer = this.buffer;
     n.connect(this.gain);
@@ -154,7 +180,7 @@ export class Preview {
       this.pendingSeek = null;
       this.busy = true;
       try {
-        await this.prerollTo(t);
+        await this.track(this.prerollTo(t));
       } finally {
         this.busy = false;
       }
@@ -172,10 +198,11 @@ export class Preview {
     const from = Math.max(frameOf(onset, this.fps), target - Math.round(this.prerollSeconds * this.fps));
     const dt = 1 / this.fps;
     for (let k = from; k < target; k++) {
-      if (this.pendingSeek !== null) return; // a newer seek arrived: give up on this one
+      if (this.pendingSeek !== null || this.held) return; // a newer seek arrived, or the engine was claimed
       const fk = evaluate(tl, timeOf(k, this.fps));
       await d.render(fk, k, dt, { exact: true });
     }
+    if (this.held) return;
     await d.render(f, target, dt, { exact: true });
     this.lastRendered = target;
     this.onFrame(f);
@@ -195,7 +222,7 @@ export class Preview {
       return;
     }
     this.onTick(t);
-    if (this.busy || !this.timeline || !this.driver) return;
+    if (this.busy || this.held || !this.timeline || !this.driver) return;
     const frame = frameOf(t, this.fps);
     if (frame === this.lastRendered) return;
     const skipped = this.lastRendered >= 0 ? frame - this.lastRendered - 1 : 0;
@@ -205,8 +232,7 @@ export class Preview {
     const f = evaluate(this.timeline, t);
     this.busy = true;
     const t0 = performance.now();
-    void this.driver
-      .render(f, frame, dt, { exact: false })
+    void this.track(this.driver.render(f, frame, dt, { exact: false }))
       .then(() => {
         this.stats.renderMs = this.stats.renderMs * 0.9 + (performance.now() - t0) * 0.1;
         this.lastRendered = frame;

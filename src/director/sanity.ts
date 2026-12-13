@@ -103,10 +103,12 @@ export const SAME_DISTANCE = 0.02;
 /**
  * When to look at a shot (seconds from song start): once the transition into it is over, early
  * and later in the shot, never so late that checking costs more than a few seconds of render.
+ * `nextOnset` is when the transition into the next shot begins: from there on the picture is
+ * partly the next shot, which must not vouch for this one.
  */
-export function probeTimes(shot: { start: number; end: number; transition: { duration: number } }, fps: number): number[] {
+export function probeTimes(shot: { start: number; end: number; transition: { duration: number } }, fps: number, nextOnset = Infinity): number[] {
   const len = shot.end - shot.start;
-  const last = shot.end - 1.5 / fps;
+  const last = Math.min(shot.end, nextOnset) - 1.5 / fps;
   if (last <= shot.start) return [];
   const after = shot.start + shot.transition.duration + 1 / fps;
   const a = Math.min(last, Math.max(after, shot.start + Math.min(1, len * 0.45)));

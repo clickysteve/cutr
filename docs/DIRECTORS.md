@@ -41,8 +41,10 @@ change for the same inputs. Projects record the version that made them.
 The director chooses looks without seeing them, and some combinations collapse on some sources:
 a feedback loop that settles to black, a solarised wash that clips to white, a key that keys
 everything out. After every command (except LOCK) CUTR renders the shots the command made, from
-each shot's onset at preview resolution, measures two frames of each (after the transition into
-it, early and later in the shot) and retakes the shots that are:
+each shot's onset at a small raster (180 lines; it only looks at a 64 x 36 copy), measures two
+frames of each (after the transition into it, early and later in the shot, and before the
+transition into the next shot begins, so the next shot cannot vouch for this one) and retakes
+the shots that are:
 
 - **black**: mean luma under 3%, or 97% of pixels under 4%;
 - **blown out**: mean luma over 93%, or 75% of pixels over 96%;

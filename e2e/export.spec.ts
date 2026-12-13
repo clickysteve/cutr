@@ -9,6 +9,8 @@ import { openApp, SONG } from './helpers';
  * with the song.
  */
 test('RENDER makes a playable video with the song, in sync', async ({ page }) => {
+  // software WebGL on a CI runner is several times slower than a desktop GPU
+  test.slow();
   await openApp(page);
   await page.keyboard.press('d');
   await page.waitForFunction(() => window.cutr.project.scenes.length > 0);
@@ -16,10 +18,12 @@ test('RENDER makes a playable video with the song, in sync', async ({ page }) =>
   const res = await page.evaluate(async ({ START, END, FPS, url }) => {
     const ex = (await import(url)) as typeof import('../src/render/exporter');
     const app = window.cutr;
-    const o = { width: 640, height: 360, fps: FPS, quality: 0.6, start: START, end: END, container: 'mp4' as const };
+    await app.claimEngine(); // as the RENDER dialog does
+    const o = { width: 320, height: 180, fps: FPS, quality: 0.6, start: START, end: END, container: 'mp4' as const };
     const plan = await ex.planCodecs(o, app.audio!.sampleRate, app.audio!.numberOfChannels);
     if (!plan) return { error: 'no codecs' };
     const r = await ex.exportVideo(app.driver!, app.timeline, app.audio!, o, plan, null, () => {}, new AbortController().signal);
+    app.releaseEngine();
     const buf = new Uint8Array(await r.blob!.arrayBuffer());
     let s = '';
     for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
@@ -33,8 +37,8 @@ test('RENDER makes a playable video with the song, in sync', async ({ page }) =>
   const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_streams', '-show_format', '-of', 'json', file]).toString());
   const v = probe.streams.find((s: { codec_type: string }) => s.codec_type === 'video');
   const a = probe.streams.find((s: { codec_type: string }) => s.codec_type === 'audio');
-  expect(v.width).toBe(640);
-  expect(v.height).toBe(360);
+  expect(v.width).toBe(320);
+  expect(v.height).toBe(180);
   expect(Number(v.nb_read_frames)).toBe((END - START) * FPS);
   expect(a).toBeTruthy();
   expect(Math.abs(Number(probe.format.duration) - (END - START))).toBeLessThan(0.05);
@@ -86,6 +90,7 @@ test('a region render reproduces the same frames as rendering from the start', a
   const r = await page.evaluate(async (url) => {
     const ev = (await import(url)) as typeof import('../src/timeline/evaluate');
     const app = window.cutr;
+    await app.claimEngine();
     const d = app.driver!;
     const fps = 30;
     d.setRaster(180, 16 / 9);
@@ -121,7 +126,7 @@ test('a region render reproduces the same frames as rendering from the start', a
     const region = await run(onset, first, first + 8);
     const full = await run(0, first, first + 8);
     const again = await run(onset, first, first + 8);
-    app.applyPreviewRaster();
+    app.releaseEngine();
     return { region, full, again, onset, first };
   }, '/src/timeline/evaluate.ts');
   expect(r.region).toEqual(r.again); // deterministic

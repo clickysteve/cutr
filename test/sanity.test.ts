@@ -59,4 +59,15 @@ describe('picture check', () => {
     for (const x of short) { expect(x).toBeGreaterThanOrEqual(4); expect(x).toBeLessThan(4.25); }
     expect(probeTimes({ start: 1, end: 1.02, transition: { duration: 0 } }, fps)).toEqual([]);
   });
+
+  it('stops before the transition into the next shot begins', () => {
+    const fps = 30;
+    // a 2 s shot whose successor starts wiping in 0.6 s before the cut
+    const t = probeTimes({ start: 38.5, end: 40.5, transition: { duration: 0 } }, fps, 39.9);
+    expect(t.length).toBeGreaterThan(0);
+    for (const x of t) expect(x).toBeLessThan(39.9);
+    // the next shot covers this one from its first frame: look anyway, at its start
+    const covered = probeTimes({ start: 12.5, end: 14.5, transition: { duration: 0 } }, fps, 12.6);
+    for (const x of covered) expect(x).toBeLessThan(12.6);
+  });
 });

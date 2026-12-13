@@ -153,8 +153,7 @@ async function runExport(screen: HTMLElement, app: App, o: Parameters<typeof exp
     }
   } finally {
     rendering = false;
-    app.applyPreviewRaster();
-    app.preview.refresh();
+    app.releaseEngine();
   }
 }
 
@@ -169,7 +168,6 @@ async function exportStill(screen: HTMLElement, app: App, w: number, h: number):
   } catch (e) {
     await alertDialog(screen, `The still could not be rendered: ${esc(e instanceof Error ? e.message : String(e))}`);
   } finally {
-    app.applyPreviewRaster();
-    app.preview.refresh();
+    app.releaseEngine();
   }
 }

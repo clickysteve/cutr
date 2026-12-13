@@ -130,17 +130,23 @@ test('a project saves and opens again with the same video', async ({ page }) => 
 });
 
 test('the picture check finds a black shot and retakes it', async ({ page }) => {
+  // software WebGL on a CI runner is several times slower than a desktop GPU
+  test.slow();
   await openApp(page);
+  // a fixed seed keeps the amount of rendering (and so the run time) the same every run
+  await page.evaluate(() => window.cutr.setSeed(222));
   await page.keyboard.press('d');
   await page.waitForFunction(() => window.cutr.project.scenes.length > 0);
-  // after a command it checks the shots the command made: RESHOOT one scene with it on
+  // after a command it checks the shots the command made: RESHOOT the shortest scene with it on
   await page.evaluate(() => {
     const app = window.cutr;
     app.pictureCheck = true;
-    app.selectScene(app.project.scenes[2]!.id);
+    const len = (sc: (typeof app.project.scenes)[number]) => sc.shots.reduce((n, s) => n + s.end - s.start, 0);
+    const scene = app.project.scenes.slice(1).reduce((a, b) => (len(b) < len(a) ? b : a));
+    app.selectScene(scene.id);
     app.command('reshoot');
   });
-  await page.waitForFunction(() => /Picture check/.test(window.cutr.status) && !window.cutr.checking, null, { timeout: 200_000 });
+  await page.waitForFunction(() => /Picture check/.test(window.cutr.status) && !window.cutr.checking, null, { timeout: 400_000 });
   expect(await page.evaluate(() => window.cutr.status)).toMatch(/RESHOOT.*Picture check: \d+ shots looked at/);
   expect(await page.evaluate(() => window.cutr.history.undoLabel)).toBe('RESHOOT');
 
@@ -165,4 +171,47 @@ test('the picture check finds a black shot and retakes it', async ({ page }) => 
   expect(r.takeAfter).toBeGreaterThan(r.takeBefore);
   expect(r.res!.faults.find((f) => f.fault === 'black')).toBeUndefined();
   expect(r.status).toMatch(/retaken \(\d+ black/);
+  // the check renders small; the preview gets its own raster back afterwards
+  const { h, want } = await page.evaluate(() => ({ h: window.cutr.engine!.canvas.height, want: window.cutr.project.output.previewHeight }));
+  expect(h).toBe(want);
+});
+
+test('footage imports into the pool and its framing is set from the pool window', async ({ page }) => {
+  await openApp(page);
+  const png = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 160;
+    c.height = 90;
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#ff3030';
+    x.fillRect(0, 0, 80, 90);
+    x.fillStyle = '#ffffff';
+    x.fillRect(80, 0, 80, 90);
+    return c.toDataURL('image/png').split(',')[1]!;
+  });
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'IMPORT…' }).click();
+  await (await chooser).setFiles({ name: 'card.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await page.waitForFunction(() => window.cutr.project.media.length === 1);
+  await page.locator('.pool-row').first().click();
+
+  const size = page.getByRole('spinbutton', { name: 'Size (percent)' });
+  await size.click();
+  await page.keyboard.type('200');
+  await page.keyboard.press('Enter');
+  const x = page.getByRole('spinbutton', { name: 'Position X (percent of the frame)' });
+  await x.click();
+  await page.keyboard.type('-25');
+  await page.keyboard.press('Enter');
+  const rot = page.getByRole('spinbutton', { name: 'Rotation (degrees)' });
+  await rot.focus();
+  await page.keyboard.press('ArrowUp');
+
+  const m = await page.evaluate(() => window.cutr.project.media[0]!);
+  expect(m.kind).toBe('image');
+  expect(m.scale).toBe(2);
+  expect(m.x).toBe(-0.25);
+  expect(m.y).toBe(0);
+  expect(m.rotation).toBe(1);
+  await expect(size).toHaveText('200%');
 });
