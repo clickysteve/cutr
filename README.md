@@ -15,8 +15,8 @@ It is not a spectrum visualiser and not a conventional editor. It is a director 
 
 ![CUTR with a directed video](docs/images/cutr.png)
 
-**Live:** <https://cutr.allmyfriendsaresynths.com> (prepared for GitHub Pages from `main`; not
-yet published) · Part of the All My Friends Are Synths / Slop Factory family with ANVIL,
+**Live:** <https://clickysteve.github.io/cutr/> (GitHub Pages; the custom domain
+cutr.allmyfriendsaresynths.com is not set up yet) · Part of the All My Friends Are Synths / Slop Factory family with ANVIL,
 DOWNBEAT, The Breakery and BENDR.
 
 ## What it does

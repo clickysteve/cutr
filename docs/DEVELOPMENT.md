@@ -76,17 +76,21 @@ Breakery:
 
 - `.github/workflows/ci.yml` runs the type check, unit tests, build and browser tests on every
   push and pull request.
-- `.github/workflows/pages.yml` builds and deploys `dist/` to GitHub Pages, **only on pushes to
-  `main`** (or when run by hand). Any failing step stops the deploy.
-- `public/CNAME` names `cutr.allmyfriendsaresynths.com`.
+- `.github/workflows/pages.yml` builds, unit-tests and deploys `dist/` to GitHub Pages on every
+  push to the default branch (`claude/nifty-curie-1cq0d3` for now, and `main` once there is
+  one), or when run by hand. Any failing step stops the deploy.
+- `public/CNAME` names `cutr.allmyfriendsaresynths.com`. A GitHub Actions deploy ignores it; the
+  custom domain is set in the repository's Pages settings.
 
-Nothing has been published and no DNS has been changed. To go live, after review:
+The site is live at <https://clickysteve.github.io/cutr/> (Settings > Pages, source: GitHub
+Actions). Asset paths are relative, so the same build works there and at a domain root.
 
-1. Merge to `main`.
-2. In the repository's Settings > Pages, set the source to GitHub Actions and the custom domain
-   to `cutr.allmyfriendsaresynths.com` (enforce HTTPS once the certificate is issued).
-3. Add a DNS `CNAME` record for `cutr` pointing at `clickysteve.github.io`, as for the other
+To move it to the custom domain (no DNS has been changed):
+
+1. Add a DNS `CNAME` record for `cutr` pointing at `clickysteve.github.io`, as for the other
    `*.allmyfriendsaresynths.com` apps.
+2. In Settings > Pages, set the custom domain to `cutr.allmyfriendsaresynths.com` and enforce
+   HTTPS once the certificate is issued. The github.io address then redirects there.
 
 ## Updating dependencies
 
