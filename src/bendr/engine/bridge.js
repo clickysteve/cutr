@@ -1,0 +1,396 @@
+/*
+ * CUTR <-> BENDR bridge, API version 1.
+ *
+ * Injected by scripts/build-engine.mjs into a generated copy of the pinned BENDR build, as a
+ * separate <script> after BENDR's own. It runs in BENDR's window and shares BENDR's top-level
+ * scope (classic scripts in one realm share global lexical bindings), so it can reach BENDR's
+ * real engine: its parameter registry, sources, mixer, modulation and renderFrame(). Nothing
+ * here re-implements an effect: every pixel comes from BENDR's own shaders.
+ *
+ * This file is the whole contract between CUTR and BENDR internals. If an upstream update
+ * renames something used here, `contract()` reports it and CUTR refuses to start the engine
+ * rather than rendering something wrong. The typed side lives in src/bendr/adapter.ts.
+ *
+ * Globals of BENDR used here (see docs/BENDR-INTEGRATION.md):
+ *   P, PLIST, CLIST, MLIST, CHANNELS, SECTIONS, chanBase, mBase, bumpParams, SRC, genMode,
+ *   GEN_SHAPES, GEN_WAVES, GEN_COLS, MIXMODES, MIXBLENDS, MIXKEYS, FONTS, PRESETS, BENDS,
+ *   bendHeld, bendMix, stillHeld, routes, audioBands, bpm, beatPhase, offline, canvas, gl,
+ *   setProcRes, procW, procH, chanRT, CH_RTS, clearRT, flushBuffers, autoGain, syncState,
+ *   vrollpos, humpos, renderFrame, resetGlobals, captureState, restoreState, cancelGlide,
+ *   activeChan, frameNo, ctxLost, busSrc, mixMode, mixBlend, mixKey, wipeInv, mixMode2,
+ *   mixBlend2, mixKey2, wipeInv2, mixModeM, mixBlendM, mixKeyM, wipeInvM, meltMode,
+ *   meltMode2, meltModeM, fbWrap, fbMirror, fbBlend, fbNL, fbInvert, fbFlip, outModel,
+ *   osdMode, ilMode, flowField, flowEdge, mixTopo, morphA, morphB, toast
+ */
+(function () {
+  'use strict';
+  var API_VERSION = 1;
+  var MODE = window.__CUTR_MODE || 'engine';
+
+  // ------------------------------------------------------------------ contract check
+  function contract() {
+    var need = {
+      P: typeof P, PLIST: typeof PLIST, CLIST: typeof CLIST, MLIST: typeof MLIST, CHANNELS: typeof CHANNELS,
+      chanBase: typeof chanBase, mBase: typeof mBase, SRC: typeof SRC, genMode: typeof genMode,
+      renderFrame: typeof renderFrame, setProcRes: typeof setProcRes, captureState: typeof captureState,
+      restoreState: typeof restoreState, resetGlobals: typeof resetGlobals, chanRT: typeof chanRT,
+      clearRT: typeof clearRT, flushBuffers: typeof flushBuffers, audioBands: typeof audioBands,
+      PRESETS: typeof PRESETS, BENDS: typeof BENDS, bendHeld: typeof bendHeld, stillHeld: typeof stillHeld,
+      MIXMODES: typeof MIXMODES, MIXBLENDS: typeof MIXBLENDS, MIXKEYS: typeof MIXKEYS, FONTS: typeof FONTS,
+      GEN_SHAPES: typeof GEN_SHAPES, busSrc: typeof busSrc, canvas: typeof canvas, gl: typeof gl,
+    };
+    var missing = [];
+    for (var k in need) if (need[k] === 'undefined') missing.push(k);
+    return missing;
+  }
+
+  // ------------------------------------------------------------------ determinism
+  // Every random number BENDR draws comes from this generator, reseeded by CUTR before each
+  // frame from (project seed, frame index): the same frame always draws the same numbers.
+  var rngState = 1;
+  function mulberry32() {
+    rngState |= 0; rngState = (rngState + 0x6d2b79f5) | 0;
+    var t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  var nativeRandom = Math.random;
+  function seed(n) {
+    rngState = n >>> 0;
+    Math.random = mulberry32;
+  }
+
+  // ------------------------------------------------------------------ helpers
+  function clampParam(p, v) {
+    v = +v;
+    if (!isFinite(v)) return p.def;
+    return Math.min(p.max, Math.max(p.min, v));
+  }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function selOptions(id) {
+    var s = document.getElementById(id);
+    return s ? Array.prototype.map.call(s.options, function (o) { return o.value; }) : [];
+  }
+
+  // channel buffers only: the feedback store, frame ring, flow store, shader history
+  function flushChannel(ch) {
+    var c = chanRT[ch];
+    if (c && c.allocated) {
+      for (var i = 0; i < CH_RTS.length; i++) if (c[CH_RTS[i]]) clearRT(c[CH_RTS[i]]);
+      if (c.glslPrev) clearRT(c.glslPrev);
+      if (c.ring) { for (var j = 0; j < c.ring.length; j++) clearRT(c.ring[j]); c.ringW = 0; c.ringFilled = 0; }
+      c.flowLast = -99;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    autoGain[ch] = 1;
+    vrollpos[ch] = 0; humpos[ch] = 0;
+    delete syncState[ch];
+    var S = SRC[ch];
+    S.glslFrame = 0;
+  }
+
+  // ------------------------------------------------------------------ sources
+  var mediaLoads = {}; // ch -> {url, promise}
+
+  function waitVideo(v, url) {
+    return new Promise(function (res, rej) {
+      if (v.readyState >= 2 && v.src === url) return res(true);
+      var done = false;
+      var fin = function (ok, err) {
+        if (done) return; done = true;
+        v.removeEventListener('loadeddata', onOk); v.removeEventListener('error', onErr);
+        clearTimeout(timer);
+        ok ? res(true) : rej(err || new Error('video did not load'));
+      };
+      var onOk = function () { fin(true); };
+      var onErr = function () { fin(false, new Error('this browser cannot decode the video')); };
+      v.addEventListener('loadeddata', onOk); v.addEventListener('error', onErr);
+      var timer = setTimeout(function () { fin(false, new Error('video load timed out')); }, 20000);
+    });
+  }
+  function waitImage(img, url) {
+    return new Promise(function (res, rej) {
+      if (img.complete && img.naturalWidth > 0 && img.src === url) return res(true);
+      img.onload = function () { res(true); };
+      img.onerror = function () { rej(new Error('this browser cannot decode the image')); };
+    });
+  }
+
+  /** Put a source on a channel. Returns a promise that settles when the source can be drawn. */
+  function setSource(ch, src) {
+    var S = SRC[ch];
+    var kind = src.kind;
+    if (kind === 'video' || kind === 'image') {
+      var url = src.url;
+      if (kind === 'video') {
+        if (S.mode !== 'file' || S.still || S.__cutrUrl !== url) {
+          try { S.video.pause(); } catch (e) {}
+          S.video.srcObject = null;
+          S.still = false; S.stillAnim = false;
+          S.video.muted = true; S.video.loop = true;
+          S.video.preload = 'auto';
+          S.video.src = url;
+          S.__cutrUrl = url;
+          S.name = src.name || 'clip';
+          mediaLoads[ch] = waitVideo(S.video, url);
+        }
+        S.mode = 'file'; S.speed = 1; S.tpRate = 1;
+        return mediaLoads[ch] || Promise.resolve(true);
+      }
+      if (S.mode !== 'file' || !S.still || S.__cutrUrl !== url) {
+        try { S.video.pause(); } catch (e) {}
+        if (!S.img) { S.img = new Image(); S.img.decoding = 'async'; }
+        S.img.src = url;
+        S.__cutrUrl = url;
+        S.still = true;
+        S.stillAnim = !!src.animated;
+        S.stillDirty = true;
+        S.name = src.name || 'still';
+        mediaLoads[ch] = waitImage(S.img, url).then(function () {
+          S.stillDirty = true;
+          S.aspect = (S.img.naturalWidth || 16) / (S.img.naturalHeight || 9);
+          return true;
+        });
+      }
+      S.mode = 'file'; S.speed = 1; S.tpRate = 1;
+      return mediaLoads[ch] || Promise.resolve(true);
+    }
+    // generated sources need nothing loaded
+    if (S.mode === 'file' && !S.still) { try { S.video.pause(); } catch (e) {} }
+    S.still = false; S.stillAnim = false; S.__cutrUrl = '';
+    S.speed = 1; S.tpRate = 1;
+    if (kind === 'pattern') { S.mode = 'pattern'; S.pattern = src.pattern || 'bars'; S.name = 'pattern'; }
+    else if (kind === 'synth') {
+      S.mode = 'synth'; S.name = 'synth';
+      if (src.genMode) genMode[ch] = { shape: src.genMode.shape | 0, wave: src.genMode.wave | 0, col: src.genMode.col | 0 };
+    } else if (kind === 'text') {
+      S.mode = 'text'; S.name = 'text';
+      if (src.text) for (var k in src.text) if (k in S.text) S.text[k] = src.text[k];
+    } else if (kind === 'glsl') {
+      S.mode = 'glsl'; S.name = 'shader';
+      if (S.glsl !== src.code) { S.glsl = src.code; S.glslProg = null; S.glslErr = ''; }
+      S.glslF0 = src.feed0 || 'none'; S.glslF2 = src.feed2 || 'none';
+    } else if (kind === 'feed') { S.mode = 'feed'; S.feed = src.feed || 'PGM'; S.name = 'feed'; }
+    return Promise.resolve(true);
+  }
+
+  // ------------------------------------------------------------------ the API
+  var GLOBALS = {
+    mixMode: function (v) { mixMode = v | 0; }, mixBlend: function (v) { mixBlend = v | 0; }, mixKey: function (v) { mixKey = v | 0; },
+    wipeInv: function (v) { wipeInv = !!v; }, meltMode: function (v) { meltMode = v | 0; },
+    mixMode2: function (v) { mixMode2 = v | 0; }, mixBlend2: function (v) { mixBlend2 = v | 0; }, mixKey2: function (v) { mixKey2 = v | 0; },
+    wipeInv2: function (v) { wipeInv2 = !!v; }, meltMode2: function (v) { meltMode2 = v | 0; },
+    mixModeM: function (v) { mixModeM = v | 0; }, mixBlendM: function (v) { mixBlendM = v | 0; }, mixKeyM: function (v) { mixKeyM = v | 0; },
+    wipeInvM: function (v) { wipeInvM = !!v; }, meltModeM: function (v) { meltModeM = v | 0; },
+    fbWrap: function (v) { fbWrap = v | 0; }, fbMirror: function (v) { fbMirror = v | 0; }, fbBlend: function (v) { fbBlend = v | 0; },
+    fbNL: function (v) { fbNL = v | 0; }, fbInvert: function (v) { fbInvert = !!v; }, fbFlip: function (v) { fbFlip = v | 0; },
+    outModel: function (v) { outModel = v | 0; }, osdMode: function (v) { osdMode = v | 0; }, ilMode: function (v) { ilMode = v | 0; },
+    flowField: function (v) { flowField = v | 0; }, flowEdge: function (v) { flowEdge = v | 0; },
+    keyChroma: function (v) { keyChroma = !!v; },
+    bus1: function (v) { busSrc.b1 = [v[0], v[1]]; }, bus2: function (v) { busSrc.b2 = [v[0], v[1]]; },
+  };
+
+  var api = {
+    apiVersion: API_VERSION,
+    mode: MODE,
+    version: typeof BENDR_VERSION !== 'undefined' ? BENDR_VERSION : 'unknown',
+    contract: contract,
+
+    /** Everything CUTR needs to know about this build of BENDR. */
+    describe: function () {
+      return {
+        version: api.version,
+        apiVersion: API_VERSION,
+        channels: CHANNELS.slice(),
+        params: PLIST.map(function (p) { return { id: p.id, name: p.name, sec: p.sec, min: p.min, max: p.max, def: p.def, master: !!p.master }; }),
+        sections: SECTIONS.map(function (s) { return { id: s.id, name: s.name }; }),
+        patterns: selOptions('selPat'),
+        genShapes: GEN_SHAPES.slice(), genWaves: GEN_WAVES.slice(), genCols: GEN_COLS.slice(),
+        mixModes: MIXMODES.slice(), mixBlends: MIXBLENDS.slice(), mixKeys: MIXKEYS.slice(),
+        fonts: Object.keys(FONTS),
+        presets: PRESETS.map(function (p) { return p[0]; }),
+        bends: Object.keys(BENDS),
+        maxTexture: typeof MAX_TEX !== 'undefined' ? MAX_TEX : 4096,
+      };
+    },
+
+    /** A BENDR preset as data: its flat parameter map, its routes and its switches. */
+    preset: function (name) {
+      for (var i = 0; i < PRESETS.length; i++) {
+        var p = PRESETS[i];
+        if (p[0] === name) return { name: p[0], bases: clone(p[1] || {}), routes: clone(p[2] || []), toggles: clone(p[3] || {}) };
+      }
+      return null;
+    },
+
+    /** Processing raster. Returns the actual size (BENDR rounds to even pixels). */
+    setRaster: function (height, aspect) {
+      if (!setProcRes(height, aspect)) return null;
+      canvas.width = procW; canvas.height = procH;
+      return { w: procW, h: procH };
+    },
+    raster: function () { return { w: procW, h: procH }; },
+    canvas: function () { return canvas; },
+
+    /** Back to a known state: every parameter at its default, no routes, nothing held. */
+    resetAll: function () {
+      if (typeof cancelGlide === 'function') cancelGlide();
+      resetGlobals();
+      for (var i = 0; i < CHANNELS.length; i++) {
+        var ch = CHANNELS[i];
+        for (var j = 0; j < CLIST.length; j++) chanBase[ch][CLIST[j].id] = CLIST[j].def;
+        stillHeld[ch] = false;
+      }
+      for (var m = 0; m < MLIST.length; m++) mBase[MLIST[m].id] = MLIST[m].def;
+      routes = [];
+      morphA = null; morphB = null;
+      for (var b in bendHeld) { bendHeld[b] = false; bendMix[b] = 0; }
+      flushBuffers();
+      for (var c = 0; c < CHANNELS.length; c++) flushChannel(CHANNELS[c]);
+      bumpParams();
+    },
+
+    setSource: setSource,
+
+    /**
+     * Set a channel's whole parameter state: every per-channel parameter not in `params`
+     * goes to its default. Values are clamped to BENDR's ranges.
+     */
+    setChannelParams: function (ch, params) {
+      for (var j = 0; j < CLIST.length; j++) {
+        var p = CLIST[j];
+        chanBase[ch][p.id] = params && params[p.id] !== undefined ? clampParam(p, params[p.id]) : p.def;
+      }
+      bumpParams();
+    },
+    /** Change some parameters (channel ch, or the master section with ch = 'M'). */
+    patchParams: function (ch, params) {
+      for (var id in params) {
+        var p = P[id];
+        if (!p) continue;
+        if (p.master) mBase[id] = clampParam(p, params[id]);
+        else if (ch !== 'M') chanBase[ch][id] = clampParam(p, params[id]);
+      }
+      bumpParams();
+    },
+    /** Set the whole master section: master parameters not given go to their default. */
+    setMasterParams: function (params) {
+      for (var m = 0; m < MLIST.length; m++) {
+        var p = MLIST[m];
+        mBase[p.id] = params && params[p.id] !== undefined ? clampParam(p, params[p.id]) : p.def;
+      }
+      bumpParams();
+    },
+    setGlobals: function (g) {
+      for (var k in g) if (GLOBALS[k]) GLOBALS[k](g[k]);
+    },
+    setRoutes: function (rs) {
+      routes = (rs || []).map(function (r) { return { src: r.src, dst: r.dst, amt: +r.amt || 0, ch: r.ch || 'A', inv: !!r.inv, curve: r.curve | 0 }; });
+    },
+    /** Reset a channel's temporal state (feedback, frame ring, flow, sync model) and clock. */
+    resetChannel: function (ch, clock) {
+      flushChannel(ch);
+      SRC[ch].patClock = clock || 0;
+    },
+    flushAll: function () { flushBuffers(); for (var c = 0; c < CHANNELS.length; c++) flushChannel(CHANNELS[c]); },
+    setClock: function (ch, t) { SRC[ch].patClock = t; },
+
+    /** Audio analysis for this frame, 0..1.5 like BENDR's own band followers. */
+    setAudio: function (a) {
+      audioBands.bass = +a.bass || 0; audioBands.mid = +a.mid || 0; audioBands.high = +a.high || 0;
+    },
+    setTempo: function (b, phase) {
+      bpm = Math.max(20, Math.min(300, +b || 120));
+      beatPhase = Math.max(0, Math.min(0.999999, +phase || 0));
+    },
+    /** Hold bend pads on one channel (the others are released). */
+    setBends: function (held, ch) {
+      activeChan = ch || 'A';
+      for (var b in bendHeld) bendHeld[b] = !!(held && held[b]);
+    },
+    setStill: function (ch, on) { stillHeld[ch] = !!on; },
+
+    /** Bring a video channel to `t` seconds and wait until the frame is there. */
+    seekVideo: function (ch, t) {
+      var v = SRC[ch].video;
+      return new Promise(function (res) {
+        var d = v.duration;
+        var to = d && isFinite(d) ? Math.max(0, Math.min(t, d - 0.001)) : Math.max(0, t);
+        if (Math.abs(v.currentTime - to) < 1e-4 && v.readyState >= 2) return res(true);
+        var done = false;
+        var fin = function (ok) { if (done) return; done = true; clearTimeout(timer); v.removeEventListener('seeked', on); res(ok); };
+        var on = function () { fin(true); };
+        var timer = setTimeout(function () { fin(false); }, 8000);
+        v.addEventListener('seeked', on);
+        try { v.currentTime = to; } catch (e) { fin(false); }
+      });
+    },
+    /** Realtime: keep a video channel playing near `t` (seeks only when it has drifted). */
+    driveVideo: function (ch, t, rate, playing) {
+      var S = SRC[ch], v = S.video;
+      if (S.mode !== 'file' || S.still || v.readyState < 1) return;
+      var d = v.duration;
+      var to = d && isFinite(d) ? Math.max(0, Math.min(t, d - 0.05)) : t;
+      var r = Math.max(0.0625, Math.min(16, Math.abs(rate) || 1));
+      if (!playing || rate <= 0) {
+        if (!v.paused) v.pause();
+        if (Math.abs(v.currentTime - to) > 1 / 50 && !v.seeking) v.currentTime = to;
+        return;
+      }
+      if (v.playbackRate !== r) v.playbackRate = r;
+      if (Math.abs(v.currentTime - to) > 0.2 && !v.seeking) v.currentTime = to;
+      if (v.paused) v.play().catch(function () {});
+    },
+    pauseVideos: function () {
+      for (var c = 0; c < CHANNELS.length; c++) { try { SRC[CHANNELS[c]].video.pause(); } catch (e) {} }
+    },
+    videoState: function (ch) {
+      var v = SRC[ch].video;
+      return { readyState: v.readyState, time: v.currentTime, duration: v.duration, paused: v.paused, w: v.videoWidth, h: v.videoHeight };
+    },
+
+    seed: seed,
+    unseed: function () { Math.random = nativeRandom; },
+
+    /** Render one frame at engine time `now` after `dt` seconds. */
+    render: function (now, dt) {
+      if (ctxLost) return false;
+      renderFrame(now, dt);
+      return true;
+    },
+    stats: function () { return { frameNo: frameNo, w: procW, h: procH, ctxLost: !!ctxLost }; },
+
+    /** The whole rig as a BENDR patch file object ({app:"bendr", v:5, ...}). */
+    capturePatch: function () {
+      var st = captureState();
+      return Object.assign({ app: 'bendr', v: 5 }, clone(st));
+    },
+    /** Load a BENDR patch file object exactly as BENDR's own LOAD does (minus the undo step). */
+    applyPatch: function (st) {
+      restoreState(clone(st));
+      bumpParams();
+    },
+    /** Channel and master bases as plain maps (what a patch holds for the parameters). */
+    bases: function () {
+      var out = { chan: {}, master: {} };
+      for (var i = 0; i < CHANNELS.length; i++) out.chan[CHANNELS[i]] = Object.assign({}, chanBase[CHANNELS[i]]);
+      out.master = Object.assign({}, mBase);
+      return out;
+    },
+  };
+
+  var missing = contract();
+  api.ready = missing.length === 0;
+  api.missing = missing;
+
+  if (MODE === 'engine') {
+    // BENDR has finished starting. Its interval timers only refresh its own panel, which
+    // nobody sees here, so they stop; CUTR drives every frame from now on.
+    (window.__cutrIntervals || []).forEach(function (id) { clearInterval(id); });
+    if (window.__cutrRealSetInterval) window.setInterval = window.__cutrRealSetInterval;
+    offline = true; // BENDR's own loop and canvas sizing stand down
+    document.documentElement.style.background = '#000';
+  }
+  window.__cutr = api;
+  try { window.dispatchEvent(new Event('cutr-bridge-ready')); } catch (e) {}
+})();
