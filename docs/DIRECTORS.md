@@ -129,6 +129,69 @@ field you leave out comes from `base` (a built-in id). For example:
 }
 ```
 
+## Director Rules
+
+DIRECT > Director Rules… sets what the director may use, in 26 families (feedback, re-entry,
+synthesis, colour damage, analogue, digital, VHS, CRT, geometry, scan, kaleido, mirror, sort,
+datamosh, compression, text, freeze, strobe, noise, grain, blur, RGB separation, posterise,
+signal loss, mixing, transitions). Each family is OFF, LOW, NORMAL or HIGH, with a ceiling on
+the intensity of its parameters. ADVANCED switches individual ingredients off.
+
+- **ALL ON, ALL OFF, INVERT, RESET, RANDOMISE**, and saved rule sets (SAVE, LOAD, DUPLICATE,
+  DELETE). Eleven presets: ANYTHING GOES, CLEAN FRAME, ANALOGUE ONLY, DIGITAL ONLY, COLOUR
+  ONLY, FEEDBACK ONLY, NO CRT, NO GEOMETRY, NO GLITCH, MINIMAL and SYNTH ONLY.
+- **USE FOR FUTURE GENERATION** (default): DIRECT and every other generator only use what the
+  rules allow. **APPLY TO EXISTING ARRANGEMENT**: the rules are also laid over what is already
+  there, at evaluation time, without changing the generated shots; switching it off gives the
+  arrangement back.
+- When the rules allow nothing at all for a shot, it falls back cleanly to its source with no
+  effects rather than failing.
+
+Rules are stored in the project (`controls.rules`, see [PROJECT-FORMAT.md](PROJECT-FORMAT.md)).
+
+## Rerolls: one domain at a time
+
+DIRECT > COLOUR REROLL, FX REROLL, CUT REROLL and SOURCE REROLL (also on the timeline's
+right-click menu and in the DIRECTOR window) each change one part of the video and leave the
+rest exactly as it was:
+
+| Reroll | Changes | Keeps |
+| --- | --- | --- |
+| COLOUR | Hue and saturation in the looks and the synth sources' own colour, plus a generated colour treatment per shot. A treatment you made yourself is never replaced. | Cuts, sources, effects, automation, transitions. |
+| FX | The effect looks and their automation (colour parameters and colour automation stay). | Cuts, sources, colour, transitions. |
+| CUT | Where the cuts fall, inside each affected scene; the same looks are dealt out again in order. | The looks and sources themselves. |
+| SOURCE | Which source each shot plays (a different one each time). | Looks, cuts, colour, transitions. |
+
+The scope is the selection (shots, scenes or a region), or everything when nothing is
+selected. Locked scenes and shots, hand-edited shots and held shots are skipped. Each reroll is
+one undo step. Each domain has its own counter (`controls.seeds`), so rerolling FX never moves
+the colour stream; with the generator version they make every reroll repeatable.
+
+## Breeding
+
+DIRECT > Breed… takes two parents (shots on the timeline or items in The Fridge), a BALANCE
+between them, a MUTATION amount and five categories (SOURCE, FX, COLOUR, MOTION, TRANSITION;
+an unticked category comes from parent A). BREED shows a rendered offspring; AGAIN tries the
+next seed; STORE keeps it in the Fridge; APPLY puts it on the selected shot as one undo step.
+The same parents, settings and seed always give the same child, the parents are never changed,
+and the child obeys the Director Rules and is framed by Frame Control like everything else.
+
+## Holding a shot
+
+DIRECT > Hold… (or right-click a shot) carries one shot's idea across 1, 2, 4, 8 or 16 bars, to
+the end of the section, to the end of the song, over a region, or for a number of seconds. The
+behaviour is CONTINUE (the shot just keeps going), LOOP (its first stretch repeats), EVOLVE
+(it keeps drifting) or FIXED LOOK (no automation). When footage runs out it loops, ping-pongs,
+holds its last frame or moves on to another clip. Holds sit over the arrangement (the shots
+underneath are kept), show as bars on the timeline, are protected from rerolls by default, and
+DIRECT > Release Hold gives back exactly what was there.
+
+## Ingredients from The Fridge
+
+INGREDIENT in The Fridge copies an item's look into the project as a director ingredient with
+a weight. DIRECT then bases some scene looks on it (more often the heavier the weights). The
+project keeps its own copy, so it never depends on the Fridge.
+
 ## Reduced flashing
 
 On by default, per project. The director limits hard cuts, flashes, strobes and inversions to

@@ -61,6 +61,31 @@ The RENDER dialog shows which plan it will use before you start.
 - No online lyric transcription, by design. Lyrics are imported as plain text (spread across
   the sections) or as timestamped LRC.
 
+### Creative controls
+
+- **The finishing pass is CUTR's, not BENDR's.** Colour Lab grades, picture palettes and Frame
+  Control are applied after BENDR's frame. A BENDR patch or performance sent to standalone
+  BENDR does not carry them (SEND TO BENDR says so); a RENDERED CLIP or STILL does.
+- **BENDR performances record controls, not sources.** A region sent as a performance plays
+  every cut's parameters over the first shot's source in standalone BENDR. A proposed BENDR
+  change that would fix this is in [BENDR-CHANGES-PROPOSED.md](BENDR-CHANGES-PROPOSED.md);
+  it has not been made.
+- **STRICT and PROTECTED framing remove outer geometry; they do not invent picture.** OVERSCAN
+  zooms in just enough to hide uncovered edges, so it crops a little; MIRROR, WRAP and CLAMP
+  fill from the picture itself.
+- **Stem-reactive colour uses CUTR's band split.** DRUMS and VOCALS in the colour lane react to
+  the stems once stems are analysed; this version does not analyse stems yet, so they follow
+  CUTR's own spectral flux (drums) and mid band (vocals).
+- **The Fridge belongs to this browser.** It is kept in this browser profile's IndexedDB,
+  separate from projects. Use EXPORT / IMPORT (`.cutr-fridge.zip`) to move it or back it up;
+  clearing site data deletes it. Footage over 256 MB is referenced by content hash rather than
+  copied, and RELINK finds it again.
+- **Rerolls and breeding are deterministic per generator version.** The same project, seeds and
+  generator version give the same result; a future CUTR with a new generator version may give
+  different rerolls for the same counters (the version is stored with the project).
+- **Palettes from images are extracted at up to 320 pixels on the long side**, which is plenty
+  for 32 colours but can miss a colour that covers only a few pixels of a large picture.
+
 ### Not built yet
 
 These are planned (Phases 2 to 3) and are not presented in the interface as working:

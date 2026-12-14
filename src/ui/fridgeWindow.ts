@@ -46,7 +46,7 @@ export function fridgeWindow(ws: Workspace, app: App, fridge: Fridge, screen: HT
     ['LOOK', 'STORE LOOK: the look at the playhead without its source.', 'look'],
   ];
   el('div', 'label small', b, [6, 5], 'GRAB');
-  grabs.forEach(([t, tip, what], i) => new Button(b, [36 + i * 54, 2, 52, 15], t, { tip, onPress: () => void doGrab(what) }));
+  grabs.forEach(([t, tip, what], i) => new Button(b, [36 + i * 50, 2, 48, 15], t, { tip, onPress: () => void doGrab(what) }));
 
   // ---- search and view
   const search = el('input', 'mtext', b, [6, 21, 150, 14]);
@@ -227,7 +227,7 @@ export function fridgeWindow(ws: Workspace, app: App, fridge: Fridge, screen: HT
     const im = el('img', 'thumb', c) as HTMLImageElement;
     im.alt = '';
     if (it.thumb) im.src = it.thumb;
-    el('div', 'cap', c, undefined, `${it.kind.toUpperCase()} ${it.name}`);
+    el('div', 'cap', c, undefined, it.name.toUpperCase().startsWith(it.kind.toUpperCase()) ? it.name : `${it.kind.toUpperCase()} ${it.name}`);
     if (it.favourite) el('div', 'star', c, undefined, '*');
     setTip(c, `${it.name} (${it.kind})${it.tags.length ? ' · ' + it.tags.join(' ') : ''}. Click to select, double-click to apply, drag onto the timeline.`);
     hook(c, it);
@@ -280,7 +280,7 @@ export function fridgeWindow(ws: Workspace, app: App, fridge: Fridge, screen: HT
       favBtn.on = false;
     }
     const u = await fridge.usage();
-    usageL.textContent = `STORED: ${u.items} ITEMS, ${formatBytes(u.bytes)}`;
+    usageL.textContent = `STORED: ${u.items} ITEM${u.items === 1 ? '' : 'S'}, ${formatBytes(u.bytes)}`;
   }
 
   // drop a .cutr-fridge.zip on the window to import it

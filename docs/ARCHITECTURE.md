@@ -35,13 +35,48 @@ video encoding, runs in the browser.
 | `src/director/` | The director, its ingredients and treatments, personalities, the fourteen controls, the commands, and the picture check's measuring and judging. See [DIRECTORS.md](DIRECTORS.md). |
 | `src/project/` | The schema, new projects, validation and serialisation, `.cutr.zip` bundles, lyrics parsing, undo history, a small IndexedDB key-value store. See [PROJECT-FORMAT.md](PROJECT-FORMAT.md). |
 | `src/timeline/` | `evaluate.ts`: a pure function from (project, analysis, t) to a frame state (live channels and their parameters, mixer, master, audio levels, bends). `edit.ts`: hand edits (split, move cut, delete, duplicate, replace source, transitions, section boundaries). |
-| `src/bendr/` | The BENDR adapter, its typed interface, the generated parameter registry, and the two scripts injected into the engine page. See [BENDR-INTEGRATION.md](BENDR-INTEGRATION.md). |
+| `src/control/` | The creative-control layer (project format 2): Frame Control (`frame.ts`), the Colour Lab's treatments, personalities and finishing uniforms (`colour.ts`), palette extraction in OKLab (`palette.ts`, run in `src/workers/palette.worker.ts`), the colour lane and its templates (`choreo.ts`), Director Rules (`rules.ts`), holds (`hold.ts`), breeding (`breed.ts`), and `apply.ts`, the one function that lays all of it over a frame. See [Creative controls](#creative-controls). |
+| `src/fridge/` | The Fridge: items, content-addressed media, portable zips (`fridge.ts`), grabbing, real thumbnails and applying (`grab.ts`). |
+| `src/bendr/` | The BENDR adapter, its typed interface, the generated parameter registry, the two scripts injected into the engine page, and `handoff.ts` (SEND TO BENDR: looks, performances, verification, packages). See [BENDR-INTEGRATION.md](BENDR-INTEGRATION.md). |
 | `src/playback/` | The engine driver (frames into BENDR) and the preview (audio clock, pre-roll, frame skipping, look-ahead loading). |
 | `src/render/exporter.ts` | Offline rendering and encoding. |
 | `src/media/` | Media storage (content-hashed IndexedDB blobs; songs through Core's sample store) and the library (import, probe, thumbnails, object URLs, relink). |
 | `src/app/app.ts` | Application state and actions: the project, the song, the engine, undo, selection, commands, autosave, the picture check. Everything the UI changes goes through `App.commit()`. |
 | `src/ui/` | The Atari ST / GEM interface: workspace and menu bar, windows (monitor, director, timeline, media, song, shot inspector, BENDR editor, palette), dialogs, widgets. Widgets and styles adapted from The Breakery. |
 | `src/main.ts` | Wiring: windows, menus, keyboard, drag and drop, files, preferences, start-up. |
+
+## Creative controls
+
+Generated material and the user's overrides are kept apart. The director writes `scenes` and
+`shots`; the Colour Lab, palettes, Frame Control, rules applied to the existing arrangement and
+holds live in `project.controls` and never rewrite those shots. Commands that do change shots
+(rerolls, breeding, applying a Fridge item) are ordinary commits: one undo step each.
+
+```
+ project.scenes/shots ──► buildTimeline ──► (holds become timeline segments over the shots)
+                                     │
+                         evaluate(tl, t) ─► frame: channels, mixer, master, audio
+                                     │
+                         applyControls(tl, frame)       src/control/apply.ts
+                           1. hold EVOLVE drift
+                           2. colour: channel-level COLOUR DAMAGE + finishing uniforms
+                              (master > scene > region > shot, the COLOUR lane on top)
+                           3. Director Rules over the existing arrangement (if switched on)
+                           4. Frame Control, always last
+                                     │
+                         frame.finish ─► driver.setFinish ─► bridge finishing pass after
+                                                             BENDR's renderFrame()
+```
+
+Because this is inside `evaluate()`, the preview, scrubbing, the picture check, thumbnails,
+stills, region and full renders, Fridge grabs and BENDR exports all see the same picture. The
+browser tests check this on decoded output (a monochrome grade in an exported MP4 and in a
+still of the same frame).
+
+Every random choice in the new features comes from `Rng.from(seed, GENERATOR_VERSION, ...)`
+keyed by what is being decided, with a separate counter per domain (`controls.seeds`), so a
+reroll or a breed is repeatable and rerolling one domain never shifts another. Palette
+extraction runs in a worker; nothing in the colour lane is computed from wall-clock time.
 
 ## Slop Factory Core
 
@@ -53,7 +88,8 @@ it rather than duplicating it:
   bundle reader and writer behind `.cutr.zip`;
 - `palette`: the palette library, editor and cross-app palette files (CUTR reads palettes from
   emmm, DOWNBEAT, The Breakery and ANVIL);
-- `events`: the time map behind GRID timing.
+- `events`: the time map behind GRID timing;
+- `export`: the zip writer and reader behind The Fridge's portable files and BENDR packages.
 
 Core's audio-graph, render and DSP helpers are not used: CUTR never processes the soundtrack,
 renders pictures only through BENDR, and does its spectral analysis in its own worker. CUTR's
@@ -93,7 +129,9 @@ These were recorded before implementation and still hold unless noted.
    Access API where available.
 8. **The interface is GEM.** 1-bit, pixel borders, square corners, dithers, a menu bar and
    draggable, resizable windows on a fixed logical screen (1280 x 760) scaled to the window,
-   with Core's palette system. Only the video is in colour.
+   with Core's palette system. Only the video is in colour. (The Colour Lab, The Fridge, Breed,
+   Director Rules and Frame Control windows use the same window manager and widgets; picture
+   palettes are kept apart from Core's interface palettes.)
 9. **Personalities are data.** The director's taste is JSON the user can read, edit and share.
 10. **No changes to other repositories.** BENDR and Core are used at pinned versions; nothing in
     their repositories needed to change.

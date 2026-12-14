@@ -51,13 +51,16 @@ test('RENDER makes a playable video with the song, in sync', async ({ page }) =>
     .map((l) => Number(l.split('=')[1]));
   expect(yavg.length).toBeGreaterThanOrEqual(15);
   expect(Math.min(...yavg)).toBeGreaterThan(8);
-  const frames = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'scale=32:18,format=gray', '-an', '-f', 'rawvideo', '-']);
-  const n = frames.length / (32 * 18);
+  // in colour, not grey: a cut between two shots of similar brightness is still a cut (with
+  // Frame Control's default PROTECTED framing, shots no longer differ by their black borders)
+  const frames = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'scale=32:18,format=rgb24', '-an', '-f', 'rawvideo', '-']);
+  const px = 32 * 18 * 3;
+  const n = frames.length / px;
   let maxDiff = 0;
   for (let i = 1; i < n; i++) {
     let d = 0;
-    for (let j = 0; j < 576; j++) d += Math.abs(frames[i * 576 + j]! - frames[(i - 1) * 576 + j]!);
-    maxDiff = Math.max(maxDiff, d / 576);
+    for (let j = 0; j < px; j++) d += Math.abs(frames[i * px + j]! - frames[(i - 1) * px + j]!);
+    maxDiff = Math.max(maxDiff, d / px);
   }
   expect(maxDiff).toBeGreaterThan(10); // at least one real cut
 

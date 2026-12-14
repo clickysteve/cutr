@@ -37,7 +37,8 @@ wipe inversion, melt modes, feedback modes, output model, OSD, interlace, flow, 
 from CUTR's analysis), `setTempo`, `setBends`, `setStill`, `seekVideo` (exact, awaits the
 seek), `driveVideo` (preview: lets the video play and corrects drift), `pauseVideos`,
 `videoState`, `seed`/`unseed`, `render(now, dt, frame)`, `stats()`, `capturePatch()`,
-`applyPatch(patch)`, `bases()`.
+`applyPatch(patch)`, `bases()`, `setFinish(uniforms)` (CUTR's finishing pass, below) and
+`perfFlat()` (BENDR's own flat performance state, used to write performances).
 
 ## How a video maps onto BENDR
 
@@ -88,8 +89,49 @@ look and master come from the patch; CUTR-only information (automation, events, 
 timing) stays in the CUTR project. CLEAR HAND EDITS in the SHOT window goes back to the
 director's look.
 
-BENDR > Export Frame as BENDR Patch… saves the engine's whole state at the playhead as a patch
-that standalone BENDR opens. Patches dropped into the media pool can be applied to a shot.
+Patches dropped into the media pool can be applied to a shot.
+
+## CUTR's finishing pass
+
+Frame Control and the Colour Lab are CUTR's, not BENDR's. They run as one extra WebGL pass the
+bridge draws after BENDR's `renderFrame()`, over BENDR's output, with uniforms CUTR computes
+in `evaluate()` (`frame.finish`). BENDR's own pipeline is not changed. Because the pass sits in
+the one evaluation path, the preview, stills, thumbnails, the picture check and every export
+get it identically. The pass is CUTR's own: a BENDR patch cannot carry it (see below).
+
+## SEND TO BENDR
+
+BENDR > Send to BENDR… (also TO BENDR… in The Fridge) hands material to standalone BENDR as
+**files**. Nothing is shared through browser storage: BENDR and CUTR are different origins on
+the web, and BENDR's site keeps its own state.
+
+| Choice | File | How BENDR opens it |
+| --- | --- | --- |
+| CURRENT LOOK | `<name>.bendr.json`: `capturePatch()` at the playhead, BENDR's own format (`{app: "bendr", v: 5, ...}`). | LOAD in BENDR, or drop the file on it. |
+| SHOT / REGION (performance) | The same patch with `perfTake` and `perfLen` filled in: the span rendered exactly as the export renders it, with BENDR's own `perfFlat()` sampled at BENDR's `PERF_HZ` (24 a second) and stored as changes only, as BENDR's recorder stores a take. | LOAD, then PLAY in BENDR's performance section. |
+| RENDERED CLIP | An MP4 or WebM of the span from the exporter, with or without the song. | Drop on a BENDR channel as footage. |
+| STILL | A PNG at output size. | Drop on a channel. |
+| PACKAGE | A `.zip`: the patch (with performance), the media it uses, `thumbnail.png`, `cutr.json` (the CUTR shots and treatments) and `README.txt`. | Unzip; load the patch, drop the media. |
+
+Before a patch is saved CUTR loads it into a hidden BENDR (`verifyPatch`) and checks that the
+performance comes back frame for frame; a patch that fails is not saved. The browser tests go
+further: they load the exported performance into the vendored standalone `bendr.html` (its own
+page, unmodified) with BENDR's own `restoreState`, play it with `perfPlay`, and check that
+BENDR's controls follow every keyframe.
+
+### What BENDR cannot reproduce
+
+The SEND dialog lists, for the material chosen, what will not come across, for example:
+
+- CUTR's finishing pass (Colour Lab, palettes, Frame Control). Bake them in with RENDERED CLIP.
+- Source changes inside a span: a BENDR performance records controls, not sources, so a
+  region with cuts plays its controls over the first shot's source.
+- Media files: a patch names footage but does not carry it (the PACKAGE does).
+- Channels B to D, titles, and CUTR's EVOLVE holds.
+
+No change to BENDR is needed for any of this. A possible future improvement that would need
+one (performance takes that also switch sources) is written up in
+[BENDR-CHANGES-PROPOSED.md](BENDR-CHANGES-PROPOSED.md) and has not been made.
 
 ## Updating BENDR
 

@@ -100,12 +100,25 @@ const key = (time: number, preset: string, curve: 'smooth' | 'step' = 'smooth'):
 const tkey = (time: number, treatment: ColourTreatment, curve: 'smooth' | 'step' = 'smooth'): ColourKey => ({ id: newId('k'), time: Math.round(time * 1000) / 1000, treatment, curve });
 
 const HOT = new Set(['chorus', 'drop', 'build']);
+
+/**
+ * A slow change across the song, as evenly spaced keys stepping from one treatment to the other.
+ * Each key blends from the one before it over the lane's smoothing, which applyTemplate sets to
+ * the shortest gap between keys, so the change is continuous and complete by 95% of the song.
+ */
+function ramp(cx: LaneContext, from: ColourTreatment, to: ColourTreatment): Partial<ColourLane> {
+  const span = cx.duration * 0.95;
+  const n = Math.max(2, Math.ceil(span / 12) - 1);
+  const g = span / (n + 1);
+  const keys = Array.from({ length: n + 1 }, (_, i) => tkey(i * g, i === 0 ? cloneTreatment(from) : i === n ? cloneTreatment(to) : blendTreatments(from, to, i / n)));
+  return { keys, fitSmoothing: true } as Partial<ColourLane>;
+}
 const VIVID_SET = ['technicolor', 'acid-bath', 'ultraviolet', 'bubblegum', 'toxic', 'petrol', 'infrared', 'phosphor'];
 
 export const TEMPLATES: Template[] = [
   {
     id: 'bloom', name: 'BLOOM', tip: 'Colour opens up across the song: grey at the start, full colour by the end.',
-    make: (cx, o) => ({ keys: [tkey(0, UTILITY_LOOKS.desat!), tkey(cx.duration * 0.98, UTILITY_LOOKS.vivid!)], smoothing: Math.max(o.smoothing, cx.duration * 0.9) }),
+    make: (cx) => ramp(cx, UTILITY_LOOKS.desat!, UTILITY_LOOKS.vivid!),
   },
   {
     id: 'chorus-colour', name: 'CHORUS COLOUR', tip: 'Muted verses, vivid choruses and drops.',
@@ -113,7 +126,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: 'drain', name: 'DRAIN', tip: 'Colour drains away over the song until it is monochrome.',
-    make: (cx, o) => ({ keys: [tkey(0, UTILITY_LOOKS.neutral!), tkey(cx.duration * 0.98, UTILITY_LOOKS.mono!)], smoothing: Math.max(o.smoothing, cx.duration * 0.9) }),
+    make: (cx) => ramp(cx, UTILITY_LOOKS.neutral!, UTILITY_LOOKS.mono!),
   },
   {
     id: 'spectrum', name: 'SPECTRUM', tip: 'The hue travels round the wheel with the bars, rich colour throughout.',
@@ -146,9 +159,14 @@ export const TEMPLATE_BY_ID: Record<string, Template> = Object.fromEntries(TEMPL
 export function applyTemplate(lane: ColourLane, id: string, cx: LaneContext): ColourLane {
   const tp = TEMPLATE_BY_ID[id];
   if (!tp) return lane;
-  const made = tp.make(cx, { strength: lane.strength, speed: lane.speed, smoothing: lane.smoothing });
-  const keys = (made.keys ?? []).map((k) => ({ ...k, time: snapKey(k.time, lane, cx) }));
-  return { ...lane, hueCycle: 0, reactive: 'none', ...made, keys: dedupeKeys(keys), template: id };
+  const made = tp.make(cx, { strength: lane.strength, speed: lane.speed, smoothing: lane.smoothing }) as Partial<ColourLane> & { fitSmoothing?: boolean };
+  const { fitSmoothing, ...rest } = made;
+  const keys = dedupeKeys((rest.keys ?? []).map((k) => ({ ...k, time: snapKey(k.time, lane, cx) })));
+  // a template that does not choose its own smoothing starts near the default rather than
+  // keeping a ramp's long one
+  let smoothing = rest.smoothing ?? Math.min(lane.smoothing, newLane().smoothing * 4);
+  if (fitSmoothing && keys.length > 1) smoothing = Math.min(...keys.slice(1).map((k, i) => k.time - keys[i]!.time));
+  return { ...lane, hueCycle: 0, reactive: 'none', ...rest, smoothing, keys, template: id };
 }
 
 export function snapKey(t: number, lane: ColourLane, cx: LaneContext): number {
@@ -158,7 +176,8 @@ export function snapKey(t: number, lane: ColourLane, cx: LaneContext): number {
     for (const s of cx.sections) if (Math.abs(s.start - t) < bd) { bd = Math.abs(s.start - t); best = s.start; }
     return best;
   }
-  return cx.tempo.snap(t, lane.sync === 'bar' ? cx.tempo.beatsPerBar : 1);
+  // the grid's nearest bar can fall before the song starts or after it ends
+  return Math.max(0, Math.min(cx.duration, cx.tempo.snap(t, lane.sync === 'bar' ? cx.tempo.beatsPerBar : 1)));
 }
 
 export function dedupeKeys(keys: ColourKey[]): ColourKey[] {

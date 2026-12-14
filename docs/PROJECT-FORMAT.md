@@ -9,7 +9,7 @@ A UTF-8 JSON document:
 ```json
 {
   "format": "cutr",
-  "version": 1,
+  "version": 2,
   "generator": 1,
   "id": "…",
   "name": "UNTITLED",
@@ -27,13 +27,14 @@ A UTF-8 JSON document:
   "stems": [ ],
   "output": { "aspect": "16:9", "height": 720, "fps": 30, "quality": 0.7, "previewHeight": 360 },
   "personalities": [ ],
-  "notes": { }
+  "notes": { },
+  "controls": { "frame": { "mode": "protected", "allow": { }, "edgeFill": "overscan" }, "colour": { "master": null, "…": "…" }, "rules": { }, "holds": [ ], "seeds": { }, "…": "…" }
 }
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `format`, `version` | Always `"cutr"` and the format version (1). A newer version than this CUTR knows is refused with a message, never guessed at. |
+| `format`, `version` | Always `"cutr"` and the format version (2). A newer version than this CUTR knows is refused with a message, never guessed at. Version 1 files open as described under [Version 2](#version-2-creative-controls). |
 | `generator` | The director version that made the scenes. Regenerating with a newer CUTR may give a different arrangement for the same seed. |
 | `song` | The master audio, by content hash (SHA-256 of the file). The bytes are not in the project. |
 | `tempo` | The edited tempo map: `mode` `grid` (BPM + `offset`, the first downbeat), `detected` (`beats`, tracked beat times, and `downbeat`) or `free`. |
@@ -47,6 +48,7 @@ A UTF-8 JSON document:
 | `output` | Render settings and the preview raster height. |
 | `personalities` | Custom personalities the project uses, so it opens elsewhere with the same director. |
 | `notes` | CUTR-only notes about imported BENDR patches, by media id. |
+| `controls` | The creative controls (version 2): Frame Control, the Colour Lab, palettes, Director Rules, holds, reroll seeds and director ingredients. See below. |
 
 ### A shot
 
@@ -71,6 +73,54 @@ A UTF-8 JSON document:
 own format, with `cutrChannel` naming the channel that holds the shot; CUTR-only information
 (timing, transition, automation, events) stays outside it.
 
+## Version 2: creative controls
+
+`controls` holds everything the creative-control update added. It is an **override layer**:
+the director's `scenes` and `shots` stay exactly as generated, and `controls` is applied on top
+of them by one function (`applyControls` in `src/control/apply.ts`, called from
+`evaluate()`), the same way for the preview, scrubbing, thumbnails, stills, renders, The Fridge
+and BENDR exports. Removing an override gives back what was generated. The authoritative
+definition is `src/control/types.ts`.
+
+| Field | Meaning |
+| --- | --- |
+| `frame` | Global Frame Control: `mode` (`free`, `protected`, `strict`), `allow` (per-feature switches such as `crtCurvature`, `frameRotation`, `vignette`, `letterbox`; a switch that is absent follows the mode), `edgeFill` (`black`, `overscan`, `mirror`, `wrap`, `clamp`). |
+| `frameScenes`, `frameShots` | Overrides by scene id and shot id (any of `mode`, `allow`, `edgeFill`). The most specific wins. |
+| `frameBypass` | Frame Control off for comparison (the project is otherwise unchanged). |
+| `colour.master`, `colour.scenes`, `colour.shots`, `colour.regions` | Colour treatments at each scope. A treatment has `correct` (saturation 0..2.5, hue, contrast, brightness, gamma, exposure, black and white levels, RGB gains, warmth, tint, vibrance), `damage` (the COLOUR DAMAGE group), optional `palette` (colours, `method` `guide`/`map`/`restrict`/`dither`/`tint`, `strength`, `dither`, `smooth`), the `personality` it came from and an overall `amount`. Scopes stack master, scene, region, shot. |
+| `colour.lane` | The COLOUR automation lane: `enabled`, `template`, `keys` (each a time, a treatment or a personality id, and `smooth` or `step`), `strength`, `speed`, `smoothing` in seconds, `sync`, `hueCycle`, `reactive` (an audio source or `none`) and `reactiveAmount`. |
+| `colour.bypass` | The whole colour layer off (BYPASS COLOUR PROCESSING). |
+| `palettes` | Palettes saved in the project (from images or made by hand). These are picture palettes, separate from the interface palettes in Core's library. |
+| `rules` | Director Rules: a `name`, a `level` per family (`off`, `low`, `normal`, `high`), a `max` ceiling per family, and `ingredientsOff`. |
+| `rulesGenerate` | Whether DIRECT and the other generators obey the rules (default true). |
+| `rulesExisting` | Whether the rules are also laid over the existing arrangement (non-destructive: switching it off gives the arrangement back). |
+| `holds` | Held shots: `shotId`, `start`, `end`, `behaviour` (`continue`, `loop`, `evolve`, `fixed`), `runout` (`loop`, `pingpong`, `last`, `other`), `protect`. |
+| `seeds` | Reroll counters per domain (`colour`, `fx`, `cut`, `source`, `breed`). Each reroll draws from a generator keyed by the project seed, `generator`, the domain, the shot and this counter. |
+| `fridgeRefs` | Ids of Fridge items applied to this project, for information only. The project holds its own copy of everything it uses and never needs the Fridge. |
+| `ingredients` | Fridge looks given to the director as ingredients, each with a `weight`. Copied into the project. |
+
+### Opening older files
+
+A version 1 project has no `controls`. It opens with Frame Control **FREE** and nothing else
+(no colour, no rules, no holds), so it looks exactly as it did, and it is saved as version 2. A
+new project starts with Frame Control **PROTECTED**. Unknown or out-of-range values inside
+`controls` are dropped or clamped when the file is read, never guessed at.
+
+## The Fridge (not part of any project)
+
+The Fridge lives in the browser, outside every project: IndexedDB `cutr-fridge` holds the
+items (`item:<id>`, JSON) and `cutr-fridge-media` holds stills and copied footage by content
+hash. Deleting or replacing a project never touches it. EXPORT writes a portable
+`.cutr-fridge.zip`:
+
+| File | Contents |
+| --- | --- |
+| `fridge.json` | `{"format": "cutr-fridge", "version": 1, "items": [...]}`: each item's kind (`shot`, `region`, `loop`, `patch`, `still`, `look`, `bred`), name, tags, favourite, origin, shots, BENDR patch, colour treatment, frame settings, thumbnail and media list. |
+| `stills/<id>.png` | Grabbed stills. |
+| `media/<hash>` | Footage the items use (files over 256 MB are referenced by hash, not copied; RELINK finds them). |
+
+IMPORT gives every item a new id, so importing the same file twice never overwrites anything.
+
 ## `.cutr.zip`: the portable project
 
 A Slop Factory Core bundle containing the project JSON, the song and every media file. Stored
@@ -85,7 +135,8 @@ opening one restores the song and media into this browser's storage.
 | IndexedDB `cutr-songs` | Songs (Core's sample store), by SHA-256. |
 | IndexedDB `cutr-media` | Footage, stills, patches and text as Blobs, by content hash. |
 | IndexedDB `cutr` (key-value) | The autosave, recent projects, and the analysis cache (`analysis:<version>:<beats per bar>:<song hash>`). |
-| localStorage | Window positions (`cutr.workspace.v1`), preferences (`cutr.prefs`), saved personalities (`cutr.personalities`); palettes are kept by Core's palette library. |
+| IndexedDB `cutr-fridge`, `cutr-fridge-media` | The Fridge (see above). |
+| localStorage | Window positions (`cutr.workspace.v1`), preferences (`cutr.prefs`), saved personalities (`cutr.personalities`), colour personalities (`cutr.colourPersonalities`), the picture-palette library (`cutr.palettes`), the Colour Lab STORE slot (`cutr.colourStore`) and saved rule sets (`cutr.rules`); interface palettes are kept by Core's palette library. |
 
 The same file imported twice is stored once. A project opened where its media is missing marks
 the items missing and offers to relink: a relinked file is accepted if its hash matches, and
@@ -93,5 +144,7 @@ with a confirmation if it does not.
 
 ## Compatibility
 
-New optional fields may appear within version 1; older CUTRs ignore them and fill missing ones
-with defaults. A change that older readers would misread bumps `version`.
+New optional fields may appear within a version; older CUTRs ignore them and fill missing ones
+with defaults. A change that older readers would misread bumps `version` (version 2 added
+`controls`: a version 1 CUTR refuses a version 2 file rather than showing it without its
+colour and framing).
