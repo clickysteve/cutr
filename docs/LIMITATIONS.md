@@ -63,13 +63,18 @@ The RENDER dialog shows which plan it will use before you start.
 
 ### Creative controls
 
-- **The finishing pass is CUTR's, not BENDR's.** Colour Lab grades, picture palettes and Frame
-  Control are applied after BENDR's frame. A BENDR patch or performance sent to standalone
-  BENDR does not carry them (SEND TO BENDR says so); a RENDERED CLIP or STILL does.
-- **BENDR performances record controls, not sources.** A region sent as a performance plays
-  every cut's parameters over the first shot's source in standalone BENDR. A proposed BENDR
-  change that would fix this is in [BENDR-CHANGES-PROPOSED.md](BENDR-CHANGES-PROPOSED.md);
-  it has not been made.
+- **A performance in BENDR is editable, not visually exact.** Sources, generator settings,
+  timings, transitions, the grade and Frame Control are carried exactly; BENDR plays the take
+  with its own clock and random numbers, and its own sound-reactive effects use its own
+  analysis of the song, so the two pictures are close but never claimed to be identical. The
+  SEND dialog lists what is approximate for the passage chosen.
+- **Pre-roll is at most 4 seconds.** A passage that starts deep into a long shot with heavy
+  feedback can look different for its first moments in BENDR.
+- **Reversed, ping-pong and held footage** plays forwards and loops in BENDR.
+- **Songs over 64 MB** are identified by a sampled hash in BENDR but by a full SHA-256 in CUTR,
+  so BENDR asks for such a song again rather than recognising it. Footage of any size matches.
+- **CUTR's preview keeps its own finishing pass** for Colour Lab and Frame Control. It is
+  proven equal to BENDR's GRADE and FRAME GUARD by tests, not shared code.
 - **STRICT and PROTECTED framing remove outer geometry; they do not invent picture.** OVERSCAN
   zooms in just enough to hide uncovered edges, so it crops a little; MIRROR, WRAP and CLAMP
   fill from the picture itself.

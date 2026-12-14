@@ -13,7 +13,7 @@ them rewrites what the director generated: they sit over it until you change it 
 | Colour Choreography | COLOUR > Colour Choreography… (the LANE tab) |
 | Colour Reroll, Bypass Colour Processing | COLOUR menu |
 | The Fridge | VIEW > The Fridge; BENDR > Grab Patch / Shot / Region / Loop / Still, Store Look; `G` |
-| Send to BENDR | BENDR > Send to BENDR…, Export BENDR Patch…; TO BENDR… in The Fridge |
+| Send to BENDR, and back | BENDR > Send to BENDR…, Open in BENDR (Live Link)…, Export BENDR Patch…, Return from BENDR File…, Performances…; TO BENDR… in The Fridge |
 | Director Rules | DIRECT > Director Rules… (or VIEW > Director Rules) |
 | Rerolls | DIRECT > COLOUR / FX / CUT / SOURCE REROLL; the DIRECTOR window's REROLL row |
 | Breed | DIRECT > Breed… (or VIEW > Breed); BREED AS A / B in The Fridge |
@@ -125,12 +125,18 @@ and deleting a project never touches the Fridge.
 
 ## Send to BENDR
 
-BENDR > Send to BENDR… chooses CURRENT LOOK (a patch), SHOT or REGION (a patch with a recorded
-performance), RENDERED CLIP (with the song if ticked), STILL or PACKAGE (a zip of the patch,
-media, thumbnail and notes). The dialog lists what BENDR will not reproduce. Patches are loaded
-into a hidden BENDR and checked before they are saved. Open the file in standalone BENDR with
-its LOAD, and press PLAY in its performance section for a performance. See
-[BENDR-INTEGRATION.md](BENDR-INTEGRATION.md#send-to-bendr).
+BENDR > Send to BENDR… chooses OPEN IN BENDR (LIVE LINK), CURRENT LOOK (a patch), SHOT or
+REGION (a patch with a recorded performance), RENDERED CLIP (with the song if ticked), STILL or
+PACKAGE (a zip of the patch, media, thumbnail and notes). For a performance the dialog shows,
+area by area, what is carried exactly and what is only approximate; the Colour Lab travels as
+BENDR GRADE and Frame Control as BENDR FRAME GUARD. Patches are loaded into a hidden BENDR and
+checked before they are saved. Open a file in standalone BENDR with its LOAD, and press PLAY in
+its performance section for a performance; with the live link BENDR opens with it loaded.
+
+Edits come back with RETURN in BENDR (or BENDR > Return from BENDR File…): replace the passage,
+lay it over as a performance you can switch off, merge the compatible changes into the shots,
+or keep it in The Fridge. BENDR > Performances… and Compare: Bypass Performances manage what
+came back. See [BENDR-INTEGRATION.md](BENDR-INTEGRATION.md#send-to-bendr).
 
 ## Director Rules, rerolls, Breed and Hold
 
