@@ -99,8 +99,8 @@ export function rulesWindow(ws: Workspace, app: App, screen: HTMLElement) {
 
   const bw = 60;
   const ops: [string, string, (r: RuleSet) => void][] = [
-    ['ENABLE ALL', 'Every family at NORMAL.', (r) => { r.levels = {}; r.ingredientsOff = []; }],
-    ['DISABLE ALL', 'Every family OFF (the director falls back to clean looks).', (r) => { for (const f of FAMILIES) r.levels[f.id] = 'off'; }],
+    ['ALL ON', 'ENABLE ALL: every family at NORMAL.', (r) => { r.levels = {}; r.ingredientsOff = []; }],
+    ['ALL OFF', 'DISABLE ALL: every family OFF (the director falls back to clean looks).', (r) => { for (const f of FAMILIES) r.levels[f.id] = 'off'; }],
     ['INVERT', 'Families that are off come on, and those that are on go off.', (r) => { for (const f of FAMILIES) r.levels[f.id] = levelOf(r, f.id) === 'off' ? 'normal' : 'off'; }],
     ['RESET', 'Back to ANYTHING GOES.', (r) => { r.levels = {}; r.max = {}; r.ingredientsOff = []; r.name = 'ANYTHING GOES'; }],
     ['RANDOMISE', 'A random rule set (most families stay on).', (r) => { const g = new Rng(Date.now() >>> 0); for (const f of FAMILIES) r.levels[f.id] = g.weighted(LEVELS, (l) => (l === 'normal' ? 4 : l === 'off' ? 1.2 : 1.5)); r.name = 'RANDOM'; }],
@@ -141,7 +141,7 @@ export function rulesWindow(ws: Workspace, app: App, screen: HTMLElement) {
   });
   const avail = el('div', 'label small', b, [156, 61, 220]);
 
-  const list = el('div', '', b, [0, 76, 384, 380]);
+  const list = el('div', 'abs', b, [0, 76, 384, 380]);
   let rows: (() => void)[] = [];
 
   function familyRows(): void {

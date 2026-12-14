@@ -362,7 +362,7 @@ export function colourLab(ws: Workspace, app: App, screen: HTMLElement) {
     ['ignoreNearWhite', 'IGNORE NEAR-WHITE', 'Leave out a near-white background.'],
   ] as const).map(([k, t, tip], i) => check(pPal, 164 + (i % 2) * 116, 92 + Math.floor(i / 2) * 14, 114, t, tip, () => opts[k], (v) => { opts = { ...opts, [k]: v }; void extract(true); }));
   void optChecks;
-  const chipBox = el('div', '', pPal, [6, 196, 390, 44]);
+  const chipBox = el('div', 'abs', pPal, [6, 196, 390, 44]);
   function drawChips(): void {
     chipBox.replaceChildren();
     const n = pal.colours.length;

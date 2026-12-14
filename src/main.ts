@@ -120,6 +120,7 @@ const fridgeWin = fridgeWindow(ws, app, fridge, screen, {
   breedParent: (slot, item) => breedWin.setParent(slot, item),
 });
 breedWin.setFridgeSource(() => fridgeWin.selected);
+(window as unknown as { cutrFridge: Fridge }).cutrFridge = fridge; // for the browser tests
 void pool; void monitor; void director; void frameWin; void rulesWin;
 
 // ------------------------------------------------------------------ status bar

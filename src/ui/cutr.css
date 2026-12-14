@@ -540,3 +540,19 @@
   border-top: 1px solid var(--ink);
   margin: 1px 0;
 }
+
+/* text fields and pictures placed in a window body or pane sit where they are put */
+.mwin .body > input.mtext,
+.mwin .pane > input.mtext,
+.mwin .body > img,
+.mwin .pane > img {
+  position: absolute;
+  box-sizing: border-box;
+}
+.mwin .body > img:not([src]),
+.mwin .body > img[src=''] {
+  visibility: hidden;
+}
+.abs {
+  position: absolute;
+}

@@ -12,7 +12,7 @@ import { Button, NumBox, RangeBar } from './widgets';
 import type { Workspace } from './workspace';
 
 export function directorWindow(ws: Workspace, app: App, extra: { editPersonality: () => void }) {
-  const win = ws.add({ id: 'director', title: 'DIRECTOR', x: 906, y: 20, w: 370, h: 400 });
+  const win = ws.add({ id: 'director', title: 'DIRECTOR', x: 906, y: 20, w: 370, h: 422 });
   const b = win.body;
 
   el('div', 'label', b, [6, 6], 'PERSONALITY');
@@ -84,13 +84,19 @@ export function directorWindow(ws: Workspace, app: App, extra: { editPersonality
 
   const directBtn = new Button(b, [6, y0 + 24, 358, 34], 'DIRECT', { cls: 'direct', tip: COMMANDS[0]!.tip + ' (D)', onPress: () => app.command('direct') });
   const cmdBtns = new Map<CommandId, Button>();
-  COMMANDS.slice(1).forEach((c, i) => {
+  COMMANDS.slice(1).filter((c) => !c.id.startsWith('reroll')).forEach((c, i) => {
     const col = i % 5, row = Math.floor(i / 5);
     const w = 70;
     const btn = new Button(b, [6 + col * (w + 2), y0 + 62 + row * 20, w, 18], c.name === 'SURPRISE ME' ? 'SURPRISE' : c.name, { tip: c.tip + (c.key ? ` (${c.key})` : ''), onPress: () => app.command(c.id) });
     cmdBtns.set(c.id, btn);
   });
-  const note = el('div', 'note', b, [6, y0 + 104, 358, 24]);
+  // the independent rerolls: one domain each, everything else kept
+  el('div', 'label small', b, [8, y0 + 107], 'REROLL');
+  COMMANDS.filter((c) => c.id.startsWith('reroll')).forEach((c, i) => {
+    const btn = new Button(b, [78 + i * 72, y0 + 104, 70, 18], c.name.replace(' REROLL', ''), { tip: c.tip, onPress: () => app.command(c.id) });
+    cmdBtns.set(c.id, btn);
+  });
+  const note = el('div', 'note', b, [6, y0 + 126, 358, 24]);
 
   function refreshOptions(): void {
     const opts = app.personalities.map((p) => ({ value: p.id, label: p.name, group: p.builtIn ? (FEATURED.includes(p.id) ? 'FEATURED' : 'BUILT IN') : 'YOURS' }));

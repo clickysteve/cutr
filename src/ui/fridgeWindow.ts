@@ -290,6 +290,11 @@ export function fridgeWindow(ws: Workspace, app: App, fridge: Fridge, screen: HT
     if (f && /\.zip$/i.test(f.name)) { e.preventDefault(); e.stopPropagation(); void importItems(f); }
   });
 
+  ws.onResize('fridge', (w, h) => {
+    area.style.height = Math.max(120, h - 18 - 38 - 62) + 'px';
+    status.style.top = Math.max(160, h - 18 - 56) + 'px';
+    void w;
+  });
   fridge.on(() => void draw());
   const show = () => { win.show(); void draw(); };
   const origShow = win.show.bind(win);
