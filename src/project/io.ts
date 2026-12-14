@@ -5,13 +5,47 @@
 import { sanitiseControls } from '../director/controls';
 import { legacyControls, parseControls } from '../control/defaults';
 import { newProject } from './create';
-import { PROJECT_FORMAT, PROJECT_VERSION, type MediaItem, type Project } from './schema';
+import { PROJECT_FORMAT, PROJECT_VERSION, PROJECT_VERSION_BASE, type MediaItem, type PerformanceOverlay, type Project } from './schema';
 
 export class ProjectFormatError extends Error {}
 
+/**
+ * The format a project needs: 3 only when it holds returned BENDR performances, so a project
+ * that does not use them still opens in a CUTR that reads version 2.
+ */
+export function projectVersionOf(p: Project): number {
+  return p.performances?.length ? PROJECT_VERSION : PROJECT_VERSION_BASE;
+}
+
 export function serializeProject(p: Project): string {
-  const clean: Project = { ...p, media: p.media.map(({ missing: _m, ...m }) => m as MediaItem) };
+  const clean: Project = { ...p, version: projectVersionOf(p), media: p.media.map(({ missing: _m, ...m }) => m as MediaItem) };
+  if (!clean.performances?.length) delete clean.performances;
   return JSON.stringify(clean, null, 1);
+}
+
+/** Keep only well-formed performances (a damaged entry is dropped with a warning, never guessed). */
+function parsePerformances(raw: unknown, warnings: string[]): PerformanceOverlay[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PerformanceOverlay[] = [];
+  for (const o of raw as Record<string, unknown>[]) {
+    const ok = o && typeof o === 'object' && typeof o.id === 'string' && Number.isFinite(o.start) && Number.isFinite(o.end) && (o.end as number) > (o.start as number)
+      && o.patch && typeof o.patch === 'object' && Array.isArray((o.patch as Record<string, unknown>).perfTake);
+    if (!ok) { warnings.push('A BENDR performance in this project was damaged and has been left out.'); continue; }
+    out.push({
+      id: o.id as string,
+      name: typeof o.name === 'string' ? o.name : 'BENDR performance',
+      start: o.start as number,
+      end: o.end as number,
+      ...(Number.isFinite(o.origin) ? { origin: o.origin as number } : {}),
+      mode: o.mode === 'overlay' ? 'overlay' : 'replace',
+      keys: Array.isArray(o.keys) ? (o.keys as unknown[]).filter((k): k is string => typeof k === 'string') : [],
+      amount: typeof o.amount === 'number' ? Math.max(0, Math.min(1, o.amount)) : 1,
+      enabled: o.enabled !== false,
+      patch: o.patch as PerformanceOverlay['patch'],
+      from: (o.from && typeof o.from === 'object' ? o.from : { returnedAt: '' }) as PerformanceOverlay['from'],
+    });
+  }
+  return out;
 }
 
 /** Parse and validate a project file. Unknown future versions are refused rather than guessed. */
@@ -35,7 +69,10 @@ export function parseProject(text: string): { project: Project; warnings: string
   if (version < 2) p.controls = legacyControls();
   else p.controls = parseControls(o.controls, 'free');
   if (version < 2) warnings.push('Opened a version 1 project: FRAME CONTROL is FREE, so it looks exactly as before.');
-  p.version = PROJECT_VERSION;
+  // version 3 adds returned BENDR performances; older projects have none
+  if (version >= 3) p.performances = parsePerformances(o.performances, warnings);
+  else delete p.performances;
+  p.version = projectVersionOf(p);
   if (!Array.isArray(p.colourPersonalities)) p.colourPersonalities = [];
   p.director = { ...base.director, ...(p.director ?? {}) };
   p.director.controls = sanitiseControls(p.director.controls as unknown as Record<string, unknown>);
