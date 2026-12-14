@@ -399,6 +399,14 @@ export async function verifyPatch(patch: BendrPatch): Promise<{ ok: boolean; fra
   }
 }
 
+/** A file's bytes by content hash: the media library, or the song store. */
+export async function mediaBlob(app: App, hash: string): Promise<Blob | null> {
+  const rec = await app.library.store.get(hash).catch(() => null);
+  if (rec) return rec.blob;
+  const s = await app.songs.get(hash).catch(() => null);
+  return s ? new Blob([s.bytes], { type: s.type || 'audio/wav' }) : null;
+}
+
 export interface PackageInput {
   name: string;
   span: Span;
@@ -425,10 +433,10 @@ export async function buildPackage(app: App, i: PackageInput, tl: Timeline = app
   const missing: string[] = [];
   const files: { name: string; hash: string; mime: string; bytes: number }[] = [];
   for (const m of media) {
-    const rec = await app.library.store.get(m.hash);
-    if (!rec) { missing.push(m.name); continue; }
+    const blob = await mediaBlob(app, m.hash);
+    if (!blob) { missing.push(m.name); continue; }
     const safe = m.name.replace(/[^\w.\- ]+/g, '_');
-    entries.push({ name: `media/${safe}`, data: new Uint8Array(await rec.blob.arrayBuffer()) });
+    entries.push({ name: `media/${safe}`, data: new Uint8Array(await blob.arrayBuffer()) });
     files.push({ name: `media/${safe}`, hash: m.hash, mime: m.mime, bytes: m.bytes });
   }
   if (i.thumb) entries.push({ name: 'thumbnail.png', data: new Uint8Array(await i.thumb.arrayBuffer()) });

@@ -267,6 +267,14 @@ export function timelineWindow(ws: Workspace, app: App, hooks: { openInspector: 
       }
     }
 
+    // returned BENDR performances: a bar under the ruler (solid: playing; grey: switched off)
+    for (const o of p.performances ?? []) {
+      const xa = Math.max(HEAD, xOf(o.start)), xb = Math.min(w, xOf(o.end));
+      if (xb <= xa) continue;
+      c.fillStyle = o.enabled && !app.bypass.performances ? colors.ink : pats.grey;
+      c.fillRect(xa, L.ruler.y + L.ruler.hh - 5, xb - xa, 3);
+    }
+
     // ruler
     c.fillStyle = colors.ink;
     c.fillRect(HEAD, L.ruler.y + L.ruler.hh - 1, w - HEAD, 1);
