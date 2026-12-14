@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openApp } from './helpers';
+import { openApp, pinSeed } from './helpers';
 
 const SHOTS = process.env.CUTR_SHOTS ?? '';
 
@@ -13,6 +13,7 @@ async function menu(page: Page, title: string, item: string | RegExp): Promise<v
 
 async function directed(page: Page): Promise<void> {
   await openApp(page);
+  await pinSeed(page);
   await page.keyboard.press('d');
   await page.waitForFunction(() => window.cutr.project.scenes.length > 0);
   await page.evaluate(() => window.cutr.preview.seek(20));
@@ -161,11 +162,13 @@ test('HOLD carries a shot across bars, shows on the timeline, and RELEASE gives 
   const plays = await page.evaluate(async ({ id, h }) => {
     const m = '/src/timeline/evaluate.ts';
     const { evaluate } = (await import(/* @vite-ignore */ m)) as typeof import('../src/timeline/evaluate');
+    const tl = window.cutr.timeline;
     const out: boolean[] = [];
     for (let t = h.start + 0.25; t < h.end - 0.25; t += 0.5) {
-      const f = evaluate(window.cutr.timeline, t);
-      const top = f.live[f.live.length - 1]!;
-      out.push(window.cutr.timeline.byKey.get(top.key)?.baseId === id);
+      // the shot segment playing at t, and the shot channels BENDR is given (titles ride on top)
+      const seg = tl.shots.find((s) => t >= s.shot.start && t < s.shot.end);
+      const live = evaluate(tl, t).live.map((l) => tl.byKey.get(l.key)).filter((x) => !!x);
+      out.push(seg?.baseId === id && live.some((x) => x!.baseId === id));
     }
     return out;
   }, { id, h });
@@ -240,7 +243,8 @@ test('THE FRIDGE: G grabs a shot with a real rendered thumbnail; apply, export, 
   // a still and a patch go in too
   await menu(page, 'BENDR', 'Grab Still');
   await menu(page, 'BENDR', 'Grab Patch');
-  await expect.poll(() => page.evaluate(async () => (await (window as unknown as { cutrFridge: import('../src/fridge/fridge').Fridge }).cutrFridge.list()).length), { timeout: 20000 }).toBe(3);
+  // a still renders at output size: slow on a CI runner's software GPU
+  await expect.poll(() => page.evaluate(async () => (await (window as unknown as { cutrFridge: import('../src/fridge/fridge').Fridge }).cutrFridge.list()).length), { timeout: 120000 }).toBe(3);
 
   // portable export and import (new ids, same contents)
   const res = await page.evaluate(async () => {
@@ -450,17 +454,18 @@ test('PALETTE FROM IMAGE: a dropped picture gives its colours, and RESTRICT puts
   await page.evaluate(() => window.cutr.claimEngine());
   await renderAt(page, 30);
   const share = await page.evaluate((pal) => {
+    // at the engine's own resolution: scaling down would blend neighbouring palette colours
     const src = window.cutr.engine!.canvas;
     const c = document.createElement('canvas');
-    c.width = 160; c.height = 90;
+    c.width = src.width; c.height = src.height;
     const x = c.getContext('2d')!;
-    x.drawImage(src, 0, 0, 160, 90);
-    const d = x.getImageData(0, 0, 160, 90).data;
+    x.drawImage(src, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height).data;
     let ok = 0;
     for (let i = 0; i < d.length; i += 4) if (pal.some((p) => Math.hypot(d[i]! - p[0]!, d[i + 1]! - p[1]!, d[i + 2]! - p[2]!) < 40)) ok++;
     return ok / (d.length / 4);
   }, rgb);
-  expect(share).toBeGreaterThan(0.85); // scaling blends a few edge pixels; the rest are palette colours
+  expect(share).toBeGreaterThan(0.97);
   if (SHOTS) {
     const png = await page.evaluate(() => window.cutr.engine!.canvas.toDataURL('image/png'));
     (await import('node:fs')).writeFileSync('test-results/shot-palette-restrict-frame.png', Buffer.from(png.split(',')[1]!, 'base64'));

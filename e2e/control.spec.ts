@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openApp } from './helpers';
+import { openApp, pinSeed } from './helpers';
 
 /** In the page: statistics of the engine canvas, including its border and the colour spread. */
 async function frameStats(page: Page) {
@@ -21,24 +21,30 @@ async function frameStats(page: Page) {
     }
     // the outermost 2% of the frame: how much of it is (near) black
     const band = Math.max(2, Math.round(Math.min(w, h) * 0.02));
-    let edge = 0, edgeBlack = 0;
+    let edge = 0, edgeBlack = 0, inner = 0, innerBlack = 0;
     for (let y = 0; y < h; y++) {
       for (let xx = 0; xx < w; xx++) {
-        if (y >= band && y < h - band && xx >= band && xx < w - band) continue;
         const o = (y * w + xx) * 4;
+        const black = d[o]! + d[o + 1]! + d[o + 2]! < 12;
+        if (y >= band && y < h - band && xx >= band && xx < w - band) {
+          // the middle third: whether the picture itself is lit
+          if (xx > w / 3 && xx < (2 * w) / 3 && y > h / 3 && y < (2 * h) / 3) { inner++; if (black) innerBlack++; }
+          continue;
+        }
         edge++;
-        if (d[o]! + d[o + 1]! + d[o + 2]! < 12) edgeBlack++;
+        if (black) edgeBlack++;
       }
     }
     // the four corner pixels
     const px = (xx: number, y: number) => { const o = (y * w + xx) * 4; return d[o]! + d[o + 1]! + d[o + 2]!; };
     const corners = [px(1, 1), px(w - 2, 1), px(1, h - 2), px(w - 2, h - 2)];
-    return { chroma: chroma / n, lum: lum / n, edgeBlack: edgeBlack / edge, corners };
+    return { chroma: chroma / n, lum: lum / n, edgeBlack: edgeBlack / edge, innerBlack: innerBlack / inner, corners };
   });
 }
 
 async function directAndHold(page: Page) {
   await openApp(page);
+  await pinSeed(page);
   await page.keyboard.press('d');
   await page.waitForFunction(() => window.cutr.project.scenes.length > 0);
   await page.evaluate(() => window.cutr.claimEngine());
@@ -93,6 +99,9 @@ test('FRAME CONTROL: protected frames fill the raster; FREE gives back the origi
   });
   await renderAt(page, 20);
   const prot = await frameStats(page);
+  // black edges only count as a framing fault when the picture itself is lit (a dark take is
+  // dark all over, framed or not)
+  expect(prot.innerBlack).toBeLessThan(0.2);
   expect(prot.edgeBlack).toBeLessThan(0.05);
   expect(Math.min(...prot.corners)).toBeGreaterThan(0);
 

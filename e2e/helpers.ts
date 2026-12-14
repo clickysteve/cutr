@@ -51,3 +51,15 @@ export async function engineFrame(page: Page): Promise<{ hash: string; mean: num
     return { hash: h.toString(16), mean, sd: Math.sqrt(Math.max(0, s2 / n - mean * mean)), w: c.width, h: c.height };
   });
 }
+
+/**
+ * A new project draws a random seed, so every run would direct a different video. Tests that
+ * judge the picture pin one, so a run on CI renders the same video as a run here.
+ */
+export const TEST_SEED = 3333;
+export async function pinSeed(page: Page, seed = TEST_SEED): Promise<void> {
+  await page.evaluate((seed) => {
+    const app = window.cutr;
+    app.commit({ ...app.project, director: { ...app.project.director, seed } }, null);
+  }, seed);
+}

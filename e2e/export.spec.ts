@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { openApp, SONG } from './helpers';
+import { openApp, pinSeed, SONG } from './helpers';
 
 /**
  * Export, verified by decoding the file with ffprobe/ffmpeg (not by trusting the encoder):
@@ -12,6 +12,7 @@ test('RENDER makes a playable video with the song, in sync', async ({ page }) =>
   // software WebGL on a CI runner is several times slower than a desktop GPU
   test.slow();
   await openApp(page);
+  await pinSeed(page);
   await page.keyboard.press('d');
   await page.waitForFunction(() => window.cutr.project.scenes.length > 0);
   const START = 6, END = 14, FPS = 30;
@@ -88,6 +89,7 @@ test('RENDER makes a playable video with the song, in sync', async ({ page }) =>
 
 test('a region render reproduces the same frames as rendering from the start', async ({ page }) => {
   await openApp(page);
+  await pinSeed(page);
   await page.keyboard.press('d');
   await page.waitForFunction(() => window.cutr.project.scenes.length > 0);
   const r = await page.evaluate(async (url) => {
