@@ -25,7 +25,7 @@ import { GENERATOR_VERSION } from '../project/schema';
 import { Tempo } from '../timing/tempo';
 import { Rng, clamp, lerp } from '../util/rng';
 import { INGREDIENTS, INGREDIENT_BY_ID, TREATMENTS, TREATMENT_BY_ID, type Ingredient } from './ingredients';
-import { controlsOf } from '../control/defaults';
+import { generationRules } from '../control/defaults';
 import { eventFactor, ingredientFactor, isNeutral, ruleLook, ruleMaster, sourceFactor, targetBlocked, transitionFactor, treatmentFactor, LEVEL_WEIGHT, levelOf } from '../control/rules';
 import type { RuleSet } from '../control/types';
 import { findPersonality, type Personality, type SourceKind } from './personalities';
@@ -44,7 +44,7 @@ export const MAX_FLASHES_PER_SECOND = 3;
 
 const BEAT_LENGTHS = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
 
-interface SceneCtx {
+export interface SceneCtx {
   section: Section;
   index: number;
   key: string;
@@ -194,7 +194,7 @@ function pools(project: Project): Pools {
   return { media, texts };
 }
 
-function pickSource(r: Rng, p: Personality, c: Controls, pl: Pools, prev: ShotSource | null, hue: number, shotLen: number, first: boolean): ShotSource {
+export function pickSource(r: Rng, p: Personality, c: Controls, pl: Pools, prev: ShotSource | null, hue: number, shotLen: number, first: boolean): ShotSource {
   // continuity: keep the previous source (a new moment in the same footage or generator)
   if (prev && prev.kind !== 'feed' && r.chance(c.continuity * 0.6)) {
     if (prev.kind === 'media') {
@@ -333,7 +333,7 @@ const GENERIC_TARGETS: Record<string, [string, number][]> = {
   centroid: [['hue', 0.2], ['contourHue', 0.3]],
 };
 
-function makeAutomation(r: Rng, p: Personality, c: Controls, look: Look, strength: number, shotIdx: string): AutomationLane[] {
+export function makeAutomation(r: Rng, p: Personality, c: Controls, look: Look, strength: number, shotIdx: string): AutomationLane[] {
   const lanes: AutomationLane[] = [];
   const reacts = Object.entries(p.react).filter(([, w]) => (w ?? 0) > 0) as [AutomationSource, number][];
   if (!reacts.length) return lanes;
@@ -570,7 +570,7 @@ export function minShotLength(project: Project): number {
   return Math.max(4 / fps, flashSafe, 0.12);
 }
 
-interface SceneSetup {
+export interface SceneSetup {
   ctx: DirectContext;
   p: Personality;
   c: Controls;
@@ -588,7 +588,7 @@ interface SceneSetup {
 /** Everything a scene's shots share: controls, heat, hue, look family, output treatment. */
 export function sceneSetup(ctx: DirectContext, section: Section, index: number, take: number, adjust: number, keepLook?: Look, keepMaster?: ParamMap): SceneSetup {
   const { project } = ctx;
-  const rules = controlsOf(project).rules;
+  const rules = generationRules(project);
   const p = rulePersonality(findPersonality(project.director.personality, ctx.custom), rules);
   const seed = project.director.seed;
   const c = adjustedControls(project.director.controls, adjust);
@@ -607,6 +607,13 @@ export function sceneSetup(ctx: DirectContext, section: Section, index: number, 
     const surprise = sceneRng.fork('surprise').chance(c.surprise * 0.25);
     look = makeLook(groupRng.fork('look'), p, c, heat, strength, hue, surprise);
     if (index > 0 || take > 0) look = mutateLook(look, sceneRng.fork('vary'), p, c, heat, strength, hue, c.variation * (take > 0 ? 1 : 0.8));
+    // looks from the Fridge given to the director as ingredients (copied into the project)
+    const extra = project.controls?.ingredients ?? [];
+    if (extra.length) {
+      const ir = sceneRng.fork('fridge');
+      const share = Math.min(0.8, extra.reduce((s2, x) => s2 + x.weight, 0) * 0.3);
+      if (ir.chance(share)) look = mutateLook(structuredClone(ir.weighted(extra, (x) => x.weight).look), ir.fork('vary'), p, c, heat, strength, hue, 0.15 + c.variation * 0.35);
+    }
   }
   // output treatment: one for the song, sometimes a different one for a scene (SURPRISE)
   let master = keepMaster;
@@ -639,7 +646,7 @@ export function buildShot(su: SceneSetup, start: number, end: number, prev: Shot
     : mutateLook(su.look, r.fork('look'), p, c, sctx.heat, shotStrength, sctx.hue, 0.5 + c.variation * 0.5);
   // SURPRISE: a wildcard shot that ignores the personality's habits
   if (r.chance(c.surprise * 0.12)) shotLook = makeLook(r.fork('wild'), p, c, 1, shotStrength, sctx.hue, true);
-  const rules = controlsOf(project).rules;
+  const rules = generationRules(project);
   shotLook = ruleLook(rules, shotLook);
   const prevLen = prev ? prev.end - prev.start : 0;
   const maxDur = Math.min(prevLen * 0.6, len * 0.6);
@@ -708,7 +715,7 @@ export function direct(ctx: DirectContext, opts: GenerateOptions = {}): Project 
     scenes.push(scene);
     prevShot = scene.shots[scene.shots.length - 1] ?? prevShot;
   });
-  const p = rulePersonality(findPersonality(project.director.personality, ctx.custom), controlsOf(project).rules);
+  const p = rulePersonality(findPersonality(project.director.personality, ctx.custom), generationRules(project));
   const titleRng = Rng.from(project.director.seed, GENERATOR_VERSION, 'titles');
   const lockedTitles = project.titles.filter((t) => t.locked || t.origin === 'user' || (opts.region && !(t.end > opts.region.start && t.start < opts.region.end)));
   const fresh = makeTitles(project, titleRng, p, project.director.controls).filter((t) => !lockedTitles.some((l) => l.end > t.start && l.start < t.end) && (!opts.region || (t.end > opts.region.start && t.start < opts.region.end)));

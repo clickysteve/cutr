@@ -8,7 +8,7 @@ import { decodeSample, toAudioBuffer } from '@slopfactory/core/sampler';
 import { sampleFromBytes, type SampleStore } from '@slopfactory/core/storage';
 import { ANALYSIS_VERSION, type SongAnalysis } from '../analysis/model';
 import { BendrEngine, EngineError } from '../bendr/adapter';
-import { runCommand, type CommandId, type Selection } from '../director/commands';
+import { COMMANDS, runCommand, type CommandId, type Selection } from '../director/commands';
 import { flashRisk } from '../director/controls';
 import { BUILT_IN, findPersonality, parsePersonality, type Personality } from '../director/personalities';
 import { MediaLibrary } from '../media/library';
@@ -399,12 +399,13 @@ export class App {
       return;
     }
     const ms = Math.round(performance.now() - t0);
-    const label = id === 'surprise' ? 'SURPRISE ME' : id.toUpperCase();
+    const label = COMMANDS.find((c) => c.id === id)?.name ?? id.toUpperCase();
     const before = this.project;
     this.commit(next, label, { regenerated: ['direct', 'redirect', 'surprise', 'evolve'].includes(id) });
     const shots = next.scenes.reduce((n, s) => n + s.shots.length, 0);
     const warn = flashRisk(next.director.controls, next.director.reducedFlashing);
-    const summary = `${label}: ${next.scenes.length} scenes, ${shots} shots, ${next.titles.length} titles (${findPersonality(next.director.personality, this.custom).name}, seed ${next.director.seed}, ${ms} ms).${warn ? ' ' + warn : ''}`;
+    const changedShots = id.startsWith('reroll') ? next.scenes.flatMap((sc) => sc.shots).filter((sh) => !before.scenes.some((sc) => sc.shots.includes(sh))).length : 0;
+    const summary = id.startsWith('reroll') ? `${label}: ${changedShots} shot${changedShots === 1 ? '' : 's'} changed; everything else kept (seed ${next.controls?.seeds[id.slice(7) as 'fx'] ?? 0}). Undo puts it back.` : `${label}: ${next.scenes.length} scenes, ${shots} shots, ${next.titles.length} titles (${findPersonality(next.director.personality, this.custom).name}, seed ${next.director.seed}, ${ms} ms).${warn ? ' ' + warn : ''}`;
     this.say(summary);
     if (this.pictureCheck && id !== 'lock') {
       const old = new Set(before.scenes.flatMap((sc) => sc.shots));

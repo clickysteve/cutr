@@ -27,6 +27,8 @@ export interface ExportOptions {
   start: number;
   end: number;
   container: Container;
+  /** false: video only, no audio track (default true) */
+  audio?: boolean;
 }
 
 export interface CodecPlan {
@@ -147,9 +149,10 @@ export async function exportVideo(
   let mux: AnyMuxer;
   let buffer: { buffer: ArrayBuffer } | null = null;
   const blobParts: BlobPart[] = [];
+  const withAudio = o.audio !== false;
   if (plan.container === 'mp4') {
     const video = { codec: plan.muxVideo as 'avc', width: o.width, height: o.height, frameRate: fps };
-    const aud = { codec: plan.muxAudio as 'aac', numberOfChannels: audio.numberOfChannels, sampleRate: plan.audioRate };
+    const aud = withAudio ? { codec: plan.muxAudio as 'aac', numberOfChannels: audio.numberOfChannels, sampleRate: plan.audioRate } : undefined;
     if (stream) {
       const target = new Mp4FileTarget(stream);
       mux = new Mp4Muxer({ target, video, audio: aud, fastStart: false, firstTimestampBehavior: 'offset' }) as unknown as AnyMuxer;
@@ -164,7 +167,7 @@ export async function exportVideo(
     }
   } else {
     const video = { codec: plan.muxVideo, width: o.width, height: o.height, frameRate: fps };
-    const aud = { codec: plan.muxAudio, numberOfChannels: audio.numberOfChannels, sampleRate: plan.audioRate };
+    const aud = withAudio ? { codec: plan.muxAudio, numberOfChannels: audio.numberOfChannels, sampleRate: plan.audioRate } : undefined;
     if (stream) mux = new WebmMuxer({ target: new WebmFileTarget(stream), video, audio: aud, firstTimestampBehavior: 'offset' }) as unknown as AnyMuxer;
     else {
       const target = new WebmBuffer();
@@ -184,8 +187,8 @@ export async function exportVideo(
     output: (chunk, meta) => mux.addAudioChunk(chunk, meta),
     error: (e) => (failure = new ExportError(`Audio encoder: ${e.message}`)),
   });
-  aenc.configure({ codec: plan.audio, sampleRate: plan.audioRate, numberOfChannels: audio.numberOfChannels, bitrate: plan.audioBitrate });
-  const pcm = await prepareAudio(audio, o.start, o.start + duration, plan.audioRate);
+  if (withAudio) aenc.configure({ codec: plan.audio, sampleRate: plan.audioRate, numberOfChannels: audio.numberOfChannels, bitrate: plan.audioBitrate });
+  const pcm = withAudio ? await prepareAudio(audio, o.start, o.start + duration, plan.audioRate) : [];
   const pcmLen = pcm[0]?.length ?? 0;
   let audioPos = 0;
   const AUDIO_BLOCK = 4096;
@@ -255,7 +258,7 @@ export async function exportVideo(
     pushAudio(duration + 1);
     onProgress({ frame: total, total, preroll, elapsed: (performance.now() - t0) / 1000, eta: 0, fps: 0, stage: 'finish' });
     await venc.flush();
-    await aenc.flush();
+    if (withAudio) await aenc.flush();
     if (failure) throw failure;
     mux.finalize();
     if (stream) await stream.close();

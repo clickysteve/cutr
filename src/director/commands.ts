@@ -21,6 +21,7 @@ import { Rng, clamp, hash32 } from '../util/rng';
 import { CONTROL_IDS } from './controls';
 import { buildShot, direct, directScene, keepLockedShots, mutateLook, sceneSetup, type DirectContext } from './director';
 import { BUILT_IN, findPersonality, type Personality } from './personalities';
+import { reroll } from './reroll';
 
 export interface Selection {
   shots?: string[];
@@ -28,7 +29,7 @@ export interface Selection {
   region?: { start: number; end: number } | null;
 }
 
-export type CommandId = 'direct' | 'redirect' | 'mutate' | 'remix' | 'retake' | 'reshoot' | 'lock' | 'more' | 'less' | 'evolve' | 'surprise';
+export type CommandId = 'direct' | 'redirect' | 'mutate' | 'remix' | 'retake' | 'reshoot' | 'lock' | 'more' | 'less' | 'evolve' | 'surprise' | 'reroll-colour' | 'reroll-fx' | 'reroll-cut' | 'reroll-source';
 
 export const COMMANDS: { id: CommandId; name: string; key?: string; tip: string }[] = [
   { id: 'direct', name: 'DIRECT', key: 'D', tip: 'Generate the whole video from the song, the media and the director settings.' },
@@ -42,6 +43,10 @@ export const COMMANDS: { id: CommandId; name: string; key?: string; tip: string 
   { id: 'less', name: 'LESS', tip: 'Calm the selected scenes down.' },
   { id: 'evolve', name: 'EVOLVE', tip: 'Rebuild so each scene grows out of the one before it.' },
   { id: 'surprise', name: 'SURPRISE ME', tip: 'A different personality, seed and control mix. Undo if you hate it.' },
+  { id: 'reroll-colour', name: 'COLOUR REROLL', tip: 'New colour for the selection (or everything). Cuts, sources and effects stay exactly as they are.' },
+  { id: 'reroll-fx', name: 'FX REROLL', tip: 'New effects for the selection. Colour, sources, cuts and transitions stay.' },
+  { id: 'reroll-cut', name: 'CUT REROLL', tip: 'New edit points for the selected scenes. The looks and sources stay, dealt out over the new edit.' },
+  { id: 'reroll-source', name: 'SOURCE REROLL', tip: 'New footage, generators or patterns for the selection. Looks, colour and cuts stay.' },
 ];
 
 function ctxOf(project: Project, analysis: SongAnalysis | null, custom: Personality[]): DirectContext {
@@ -77,6 +82,11 @@ export function runCommand(id: CommandId, project: Project, analysis: SongAnalys
   const sectionOf = (sc: Scene) => project.sections.find((s) => s.id === sc.sectionId) ?? { id: sc.sectionId, start: sc.start, end: sc.end, label: '', kind: 'section' as const, group: 'A', confidence: 0, energy: 0.5 };
   const gen = project.director.generation ?? 0;
   switch (id) {
+    case 'reroll-colour':
+    case 'reroll-fx':
+    case 'reroll-cut':
+    case 'reroll-source':
+      return reroll(id.slice(7) as 'colour', project, analysis, sel, custom);
     case 'direct':
       return direct(ctx, { region: sel.region ?? null });
     case 'redirect': {

@@ -111,7 +111,7 @@ export async function renderDialog(screen: HTMLElement, app: App, preset?: Range
   await runExport(screen, app, { width: w, height: h, fps: out.fps, quality: out.quality, start: span.start, end: span.end, container: plan.container }, plan, stream, name);
 }
 
-async function runExport(screen: HTMLElement, app: App, o: Parameters<typeof exportVideo>[3], plan: CodecPlan, stream: FileSystemWritableFileStream | null, name: string): Promise<void> {
+export async function runExport(screen: HTMLElement, app: App, o: Parameters<typeof exportVideo>[3], plan: CodecPlan, stream: FileSystemWritableFileStream | null, name: string): Promise<void> {
   await app.claimEngine();
   app.preview.stop();
   rendering = true;

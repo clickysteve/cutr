@@ -46,9 +46,9 @@ export interface Personality {
   shotBeats: number[];
   /** chance a section gets a typography overlay (when there is text to show) */
   textChance: number;
-  /** which music features drive automation, by weight */
   /** ingredients the director must never pick (DIRECTOR RULES) */
   banned?: string[];
+  /** which music features drive automation, by weight */
   react: Partial<Record<'bass' | 'mid' | 'high' | 'onset' | 'kick' | 'hat' | 'beat' | 'bar' | 'lfo' | 'ramp' | 'loudness' | 'centroid', number>>;
 }
 

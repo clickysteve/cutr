@@ -187,8 +187,21 @@ export interface ProjectControls {
   rules: RuleSet;
   /** also apply the rules to the existing arrangement (reversible suppression) */
   rulesExisting: boolean;
+  /** the director follows the rules when it generates (default true) */
+  rulesGenerate?: boolean;
   holds: Hold[];
   seeds: DomainSeeds;
   /** Fridge items this project used (informational: a project never depends on the Fridge) */
   fridgeRefs: string[];
+  /** looks from the Fridge given to the director as extra ingredients (copies) */
+  ingredients?: DirectorIngredient[];
+}
+
+/** A look the director may build scenes from (THE FRIDGE > USE AS INGREDIENT). */
+export interface DirectorIngredient {
+  id: string;
+  name: string;
+  look: import('../project/schema').Look;
+  /** 0..2: how often the director reaches for it */
+  weight: number;
 }

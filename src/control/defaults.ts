@@ -4,7 +4,7 @@ import { defaultFrame, FEATURE_BY_ID } from './frame';
 import { anythingGoes, parseRules } from './rules';
 import { CORRECT_BY_ID, DAMAGE_BY_ID } from './colour';
 import { newLane } from './choreo';
-import type { ColourLane, ColourTreatment, EdgeFill, FrameMode, FrameOverride, FrameSettings, Hold, Palette, PaletteApply, ProjectControls } from './types';
+import type { ColourLane, ColourTreatment, DirectorIngredient, EdgeFill, FrameMode, FrameOverride, FrameSettings, Hold, Palette, PaletteApply, ProjectControls } from './types';
 
 export function newControls(mode: FrameMode = 'protected'): ProjectControls {
   return {
@@ -16,15 +16,23 @@ export function newControls(mode: FrameMode = 'protected'): ProjectControls {
     palettes: [],
     rules: anythingGoes(),
     rulesExisting: false,
+    rulesGenerate: true,
     holds: [],
     seeds: { colour: 0, fx: 0, cut: 0, source: 0, breed: 0 },
     fridgeRefs: [],
+    ingredients: [],
   };
 }
 
 /** What a version-1 project means: FREE framing and nothing else, so it looks exactly as it did. */
 export function legacyControls(): ProjectControls {
   return newControls('free');
+}
+
+/** The rules the director generates with (ANYTHING GOES when generation is set to ignore them). */
+export function generationRules(p: Project) {
+  const c = controlsOf(p);
+  return c.rulesGenerate === false ? anythingGoes() : c.rules;
 }
 
 /** The project's controls (projects that predate them evaluate as FREE). */
@@ -187,8 +195,18 @@ export function parseControls(raw: unknown, fallbackMode: FrameMode): ProjectCon
     palettes: (Array.isArray(o.palettes) ? o.palettes : []).map(parsePalette).filter((x): x is Palette => !!x),
     rules: o.rules ? parseRules(o.rules) : base.rules,
     rulesExisting: o.rulesExisting === true,
+    rulesGenerate: o.rulesGenerate !== false,
     holds: (Array.isArray(o.holds) ? o.holds : []).map(parseHold).filter((x): x is Hold => !!x),
     seeds: { colour: num(seeds.colour, 0), fx: num(seeds.fx, 0), cut: num(seeds.cut, 0), source: num(seeds.source, 0), breed: num(seeds.breed, 0) },
     fridgeRefs: Array.isArray(o.fridgeRefs) ? o.fridgeRefs.filter((x): x is string => typeof x === 'string') : [],
+    ingredients: Array.isArray(o.ingredients)
+      ? o.ingredients.flatMap((x) => {
+          const r = obj(x);
+          const look = obj(r.look);
+          return typeof r.id === 'string' && Array.isArray(look.ingredients) && look.params && typeof look.params === 'object'
+            ? [{ id: r.id, name: typeof r.name === 'string' ? r.name : 'INGREDIENT', look: look as unknown as DirectorIngredient['look'], weight: num(r.weight, 1) }]
+            : [];
+        })
+      : [],
   };
 }

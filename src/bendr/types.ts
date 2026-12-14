@@ -178,6 +178,8 @@ export interface BendrBridge {
   setFinish(f: FinishUniforms | null): void;
   /** the performance take a patch holds, after applyPatch (API 2) */
   perfInfo(): { frames: number; len: number; keys: number };
+  /** every control as BENDR's performance recorder samples it (API 2) */
+  perfFlat(): Record<string, number>;
 }
 
 /** Uniforms of the finishing pass (see src/control/colour.ts Finish). */

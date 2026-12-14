@@ -1,0 +1,161 @@
+/**
+ * SEND TO BENDR…: choose what to hand to standalone BENDR, see what BENDR cannot reproduce, and
+ * save the file. Patches are checked by loading them into a second copy of the pinned BENDR
+ * before they are saved. See src/bendr/handoff.ts.
+ */
+import type { App } from '../app/app';
+import { buildPackage, captureLook, capturePerformance, disclosures, verifyPatch, type Span } from '../bendr/handoff';
+import type { BendrPatch } from '../bendr/types';
+import type { Fridge, FridgeItem } from '../fridge/fridge';
+import { trialProject } from '../fridge/grab';
+import { formatBytes } from '../media/store';
+import { projectFileName } from '../project/io';
+import { outputSize } from '../project/schema';
+import { planCodecs, renderStill } from '../render/exporter';
+import { buildTimeline, type Timeline } from '../timeline/evaluate';
+import { alertDialog, openDialog } from './dialogs';
+import { el, esc } from './dom';
+import { saveFile } from './files';
+import { runExport } from './renderDialog';
+
+export type SendKind = 'look' | 'shot' | 'region' | 'clip' | 'still' | 'package';
+
+const KINDS: { id: SendKind; label: string; tip: string }[] = [
+  { id: 'look', label: 'CURRENT LOOK (EDITABLE PATCH)', tip: 'BENDR\'s whole state at the playhead, as a patch BENDR\'s LOAD opens.' },
+  { id: 'shot', label: 'SHOT AS PERFORMANCE', tip: 'The selected shot as a patch with a BENDR performance take (every control at 24 Hz).' },
+  { id: 'region', label: 'REGION AS PERFORMANCE', tip: 'The selected region as a patch with a performance take.' },
+  { id: 'clip', label: 'RENDERED CLIP (VIDEO)', tip: 'The shot or region rendered as video, to use as footage in BENDR.' },
+  { id: 'still', label: 'STILL (PNG)', tip: 'The frame at the playhead at output size.' },
+  { id: 'package', label: 'PORTABLE PACKAGE (.ZIP)', tip: 'Patch with performance, the media it uses, a thumbnail and CUTR\'s notes.' },
+];
+
+const safe = (s: string) => s.replace(/[^\w.\- ]+/g, '_').slice(0, 60) || 'cutr';
+
+export async function sendDialog(screen: HTMLElement, app: App, opts: { kind?: SendKind; item?: FridgeItem | null; fridge?: Fridge; version: string } = { version: '' }): Promise<void> {
+  if (!app.driver || !app.engine) return void alertDialog(screen, app.engineError ?? 'BENDR is not running yet.');
+  const item = opts.item ?? null;
+  // a Fridge item plays in place of the current shot on a trial timeline (never committed)
+  let tl: Timeline = app.timeline;
+  let itemSpan: Span | null = null;
+  if (item) {
+    if (item.kind === 'patch' && item.patch) return void savePatch(screen, app, item.patch, safe(item.name), []);
+    if (item.kind === 'still' && item.still && opts.fridge) {
+      const b = await opts.fridge.getBlob(item.still);
+      if (b) await saveFile(`${safe(item.name)}.png`, b, 'PNG image');
+      return;
+    }
+    const tr = item.shots ? trialProject(app, item.shots.slice(0, 1), item.treatment) : null;
+    if (!tr) return void alertDialog(screen, 'Put the playhead on a shot first: the item is played in its place to make the files.');
+    tl = buildTimeline(tr.project, app.analysis);
+    const host = tl.shots.find((s) => tr.t >= s.shot.start && tr.t < s.shot.end)!;
+    itemSpan = { start: host.shot.start, end: host.shot.end };
+  }
+  let kind: SendKind = opts.kind ?? (item ? 'shot' : app.selection.region ? 'region' : app.selection.shots.size ? 'shot' : 'look');
+  let withAudio = true;
+  let info: HTMLDivElement;
+  const spanOf = (k: SendKind): Span | null => {
+    if (itemSpan) return k === 'look' || k === 'still' ? { start: (itemSpan.start + itemSpan.end) / 2, end: (itemSpan.start + itemSpan.end) / 2 } : itemSpan;
+    const t = app.preview.time;
+    if (k === 'look' || k === 'still') return { start: t, end: t };
+    if (k === 'region') return app.selection.region;
+    const id = [...app.selection.shots][0] ?? app.shotAt(t);
+    const sh = app.project.scenes.flatMap((s) => s.shots).find((s) => s.id === id);
+    if (k === 'shot') return sh ? { start: sh.start, end: sh.end } : null;
+    return app.selection.region ?? (sh ? { start: sh.start, end: sh.end } : null);
+  };
+  const refresh = () => {
+    const sp = spanOf(kind);
+    const d = sp ? disclosures(app, sp, kind === 'shot' || kind === 'region' ? 'performance' : kind, tl) : [];
+    info.innerHTML = !sp
+      ? kind === 'region' ? 'Choose a region first: shift-drag on the timeline ruler.' : 'Select a shot (or put the playhead on one).'
+      : `${sp.end > sp.start ? `${sp.start.toFixed(2)} to ${sp.end.toFixed(2)} s.` : `At ${sp.start.toFixed(2)} s.`}<br>${d.length ? '<b>NOT CARRIED OVER:</b><br>' + d.map((x) => '- ' + esc(x)).join('<br>') : 'Everything here is BENDR\'s own: nothing is left out.'}<br><br>BENDR opens these with its own LOAD button. Nothing is uploaded.`;
+  };
+  const go = await openDialog<boolean>(screen, `<b>SEND TO BENDR</b>${item ? ` · ${esc(item.name)}` : ''}`, [{ label: 'Cancel', value: false }, { label: 'Save…', value: true, isDefault: true }], false, (box) => {
+    for (const k of KINDS) {
+      if (item && (k.id === 'region')) continue;
+      const row = el('label', 'drow', box);
+      const r = el('input', '', row) as HTMLInputElement;
+      r.type = 'radio';
+      r.name = 'sendkind';
+      r.checked = k.id === kind;
+      r.addEventListener('change', () => { kind = k.id; refresh(); });
+      el('span', '', row, undefined, ' ' + k.label).title = k.tip;
+    }
+    const ar = el('label', 'drow', box);
+    const a = el('input', '', ar) as HTMLInputElement;
+    a.type = 'checkbox';
+    a.checked = true;
+    a.addEventListener('change', () => (withAudio = a.checked));
+    el('span', '', ar, undefined, ' CLIP WITH THE SONG');
+    info = el('div', 'dinfo', box);
+    refresh();
+  }, 400);
+  if (!go) return;
+  const sp = spanOf(kind);
+  if (!sp) return app.say(kind === 'region' ? 'Choose a region first.' : 'Select a shot first.');
+  const base = safe(item?.name ?? projectFileName(app.project, '').replace(/\.cutr$/, ''));
+  const d = disclosures(app, sp, kind === 'shot' || kind === 'region' ? 'performance' : kind, tl);
+  try {
+    if (kind === 'look') {
+      app.setBusy({ label: 'Capturing the look', fraction: 0.5 });
+      const patch = await captureLook(app, sp.start, tl);
+      app.setBusy(null);
+      await savePatch(screen, app, patch, `${base}-look`, d);
+    } else if (kind === 'shot' || kind === 'region' || kind === 'package') {
+      const ac = new AbortController();
+      const perf = await capturePerformance(app, sp, (f) => app.setBusy({ label: 'Recording the BENDR performance', fraction: f }), ac.signal, tl);
+      app.setBusy(null);
+      if (kind === 'package') {
+        app.setBusy({ label: 'Packing', fraction: 0.8 });
+        const thumb = await (async () => {
+          await app.claimEngine();
+          try {
+            return await renderStill(app.driver!, tl, (sp.start + sp.end) / 2, app.project.output.fps, 320, 180, 1);
+          } finally {
+            app.releaseEngine();
+          }
+        })();
+        const v = await verifyPatch(perf.patch);
+        const { bytes, missing } = await buildPackage(app, { name: base, span: sp, patch: perf.patch, performance: true, thumb, disclosures: d, cutrVersion: opts.version }, tl);
+        app.setBusy(null);
+        const ok = await saveFile(`${base}.bendr-package.zip`, new Blob([bytes as BlobPart], { type: 'application/zip' }), 'BENDR package');
+        if (ok) app.say(`Saved a BENDR package (${formatBytes(bytes.byteLength)}): ${perf.frames} performance keyframes over ${perf.len.toFixed(2)} s.${v.ok ? ' Checked in BENDR: it loads.' : ` BENDR check failed: ${v.problem}.`}${missing.length ? ` Not included (missing): ${missing.join(', ')}.` : ''}`);
+      } else await savePatch(screen, app, perf.patch, `${base}-performance`, d, perf.frames);
+    } else if (kind === 'still') {
+      await app.claimEngine();
+      let png: Blob;
+      try {
+        const { w, h } = outputSize(app.project.output);
+        png = await renderStill(app.driver, tl, sp.start, app.project.output.fps, w, h);
+      } finally {
+        app.releaseEngine();
+      }
+      await saveFile(`${base}-${sp.start.toFixed(2)}s.png`, png, 'PNG image');
+    } else if (kind === 'clip') {
+      if (!app.audio) return void alertDialog(screen, 'Load a song first.');
+      if (typeof VideoEncoder === 'undefined') return void alertDialog(screen, 'This browser cannot encode video (no WebCodecs).');
+      const o = app.project.output;
+      const { w, h } = outputSize(o);
+      const plan = await planCodecs({ width: w, height: h, fps: o.fps, quality: o.quality, container: 'mp4' }, app.audio.sampleRate, app.audio.numberOfChannels);
+      if (!plan) return void alertDialog(screen, 'This browser cannot encode this video.');
+      if (item) return void alertDialog(screen, 'To render a Fridge item as a clip, APPLY it to a shot first, then SEND TO BENDR > RENDERED CLIP.');
+      await runExport(screen, app, { width: w, height: h, fps: o.fps, quality: o.quality, start: sp.start, end: sp.end, container: plan.container, audio: withAudio }, plan, null, `${base}-clip.${plan.container}`);
+    }
+  } catch (e) {
+    app.setBusy(null);
+    if (e instanceof DOMException && e.name === 'AbortError') return;
+    void alertDialog(screen, `Could not make the file: ${esc(e instanceof Error ? e.message : String(e))}`);
+  }
+}
+
+async function savePatch(screen: HTMLElement, app: App, patch: BendrPatch, name: string, notes: string[], frames = 0): Promise<void> {
+  app.setBusy({ label: 'Checking the patch in BENDR', fraction: 0.6 });
+  const v = await verifyPatch(patch);
+  app.setBusy(null);
+  if (!v.ok) {
+    void alertDialog(screen, `BENDR could not read this patch back: ${esc(v.problem ?? 'unknown')}. It was not saved.`);
+    return;
+  }
+  const ok = await saveFile(`${name}.json`, new Blob([JSON.stringify(patch)], { type: 'application/json' }), 'BENDR patch');
+  if (ok) app.say(`Saved ${name}.json${frames ? ` with a ${frames}-keyframe performance` : ''}. Checked in BENDR: it loads.${notes.length ? ` Not carried over: ${notes.length} thing${notes.length > 1 ? 's' : ''} (listed in the dialog).` : ''}`);
+}

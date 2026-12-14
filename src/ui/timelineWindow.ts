@@ -8,7 +8,10 @@
  *   SHOTS       cuts and transitions (click to select; drag a cut to move it)
  *   TITLES      typography over the picture
  *   EVENTS      flashes, bends, stutters, strobes
+ *   COLOUR      colour treatments (shot, scene, region) and the COLOUR lane's keys
  *   AUTOMATION  the selected shot's parameter automation
+ *
+ * Held shots show a bar over the shots they hold across. Right-click anything for its commands.
  *
  * Drawn on a canvas: a cached layer for everything but the playhead, redrawn when the project,
  * selection or view changes; the playhead is drawn over it on every tick.
@@ -18,6 +21,7 @@ import { fmtTime } from '../app/app';
 import { moveCut, moveSectionBoundary } from '../timeline/edit';
 import { sourceValue, type TimelineShot } from '../timeline/evaluate';
 import { el, localPoint, setTip, trackDrag, view } from './dom';
+import { contextMenu, type CtxItem } from './kit';
 import { Button } from './widgets';
 import type { Workspace } from './workspace';
 
@@ -26,7 +30,7 @@ const TOOL = 20;
 const SCROLL = 10;
 
 interface Lane {
-  id: 'ruler' | 'audio' | 'structure' | 'scenes' | 'shots' | 'titles' | 'events' | 'auto';
+  id: 'ruler' | 'audio' | 'structure' | 'scenes' | 'shots' | 'titles' | 'events' | 'colour' | 'auto';
   name: string;
   h: number;
   grow?: number;
@@ -40,6 +44,7 @@ const LANES: Lane[] = [
   { id: 'shots', name: 'SHOTS', h: 36, grow: 0.5 },
   { id: 'titles', name: 'TITLES', h: 14 },
   { id: 'events', name: 'EVENTS', h: 14 },
+  { id: 'colour', name: 'COLOUR', h: 14 },
   { id: 'auto', name: 'AUTOMATION', h: 36 },
 ];
 
@@ -79,7 +84,9 @@ function patterns(ctx: CanvasRenderingContext2D, ink: string, paper: string) {
   };
 }
 
-export function timelineWindow(ws: Workspace, app: App, hooks: { openInspector: () => void }) {
+export type TimelineTarget = { kind: 'shot'; id: string } | { kind: 'scene'; id: string } | { kind: 'region' } | { kind: 'time'; t: number };
+
+export function timelineWindow(ws: Workspace, app: App, hooks: { openInspector: () => void; contextItems?: (target: TimelineTarget, t: number) => CtxItem[]; dropItem?: (data: DataTransfer, t: number, shotId: string | null) => boolean; dropType?: string }) {
   const win = ws.add({ id: 'timeline', title: 'TIMELINE', x: 4, y: 424, w: 1272, h: 314, resizable: true, minW: 400, minH: 200 });
   const b = win.body;
   const tools = el('div', 'tl-tools', b, [0, 0]);
@@ -374,7 +381,7 @@ export function timelineWindow(ws: Workspace, app: App, hooks: { openInspector: 
       const xa = xOf(s.start), xb = xOf(s.end);
       if (xb < HEAD || xa > w) continue;
       const a = Math.max(HEAD, xa), bb = Math.min(w, xb);
-      const sel = app.selection.shots.has(s.id);
+      const sel = app.selection.shots.has(ts.baseId);
       c.fillStyle = sel ? colors.sel : s.source.kind === 'media' ? pats.light : s.source.kind === 'synth' ? pats.dots : s.source.kind === 'text' ? colors.paper : s.source.kind === 'feed' ? pats.hatch : colors.paper;
       c.fillRect(a, sy, bb - a, sh);
       // transition into the shot: a ramp from the previous shot
@@ -428,6 +435,67 @@ export function timelineWindow(ws: Workspace, app: App, hooks: { openInspector: 
       }
     }
 
+    // holds: a bar along the top of the shots they carry across
+    for (const hd of app.controls.holds) {
+      const xa = Math.max(HEAD, xOf(hd.start)), xb = Math.min(w, xOf(hd.end));
+      if (xb <= xa) continue;
+      c.fillStyle = colors.ink;
+      c.fillRect(xa, sy, xb - xa, 4);
+      c.fillStyle = colors.paper;
+      c.fillRect(xa + 1, sy + 1, Math.max(0, xb - xa - 2), 2);
+      c.fillStyle = colors.ink;
+      for (let x = Math.ceil(xa) + 1; x < xb - 1; x += 3) c.fillRect(x, sy + 1, 1, 2);
+      const lab = `HOLD ${hd.behaviour === 'fixed' ? 'FIXED' : hd.behaviour.toUpperCase()}${hd.protect ? '' : ' (UNPROTECTED)'}`;
+      if (xb - xa > 40) {
+        c.fillStyle = colors.paper;
+        c.font = '8px Silkscreen, monospace';
+        c.fillRect(xb - Math.min(xb - xa - 4, c.measureText(lab).width + 4) - 2, sy + sh - 11, Math.min(xb - xa - 4, c.measureText(lab).width + 4), 9);
+        c.fillStyle = colors.ink;
+        text(c, lab, xb - Math.min(xb - xa - 4, c.measureText(lab).width + 4), sy + sh - 6, xb - xa - 6);
+      }
+    }
+
+    // colour: treatments (shot: dots, scene: grey, region: hatch) and the lane's keys
+    {
+      const col = app.controls.colour;
+      const y = L.colour.y + 1, hh = L.colour.hh - 2;
+      const band = (a0: number, b0: number, fill: CanvasPattern | string, y0: number, h0: number) => {
+        const xa = Math.max(HEAD, xOf(a0)), xb = Math.min(w, xOf(b0));
+        if (xb <= xa) return;
+        c.fillStyle = fill;
+        c.fillRect(xa, y0, xb - xa, h0);
+        c.strokeStyle = colors.ink;
+        c.strokeRect(Math.round(xa) + 0.5, y0 + 0.5, Math.max(1, Math.round(xb - xa) - 1), h0 - 1);
+      };
+      if (col.master) band(0, duration(), pats.light, y, hh);
+      for (const sc of p.scenes) if (col.scenes[sc.id]) band(sc.start, sc.end, pats.grey, y, hh);
+      for (const ts of tl.shots) if (col.shots[ts.baseId]) band(ts.shot.start, ts.shot.end, pats.dots, y + 2, hh - 4);
+      for (const r of col.regions) band(r.start, r.end, pats.hatch, y + 3, hh - 6);
+      if (col.lane?.enabled) {
+        c.fillStyle = colors.ink;
+        for (const k of col.lane.keys) {
+          const x = Math.round(xOf(k.time));
+          if (x < HEAD || x > w) continue;
+          c.beginPath();
+          c.moveTo(x, y);
+          c.lineTo(x + 4, y + hh / 2);
+          c.lineTo(x, y + hh);
+          c.lineTo(x - 4, y + hh / 2);
+          c.closePath();
+          c.fillStyle = k.curve === 'step' ? colors.ink : colors.paper;
+          c.fill();
+          c.strokeStyle = colors.ink;
+          c.stroke();
+        }
+      }
+      if (col.bypass) {
+        c.fillStyle = colors.paper;
+        c.fillRect(HEAD + 2, y + 1, 52, hh - 2);
+        c.fillStyle = colors.ink;
+        text(c, 'BYPASSED', HEAD + 4, y + hh / 2);
+      }
+    }
+
     // titles
     for (const t of p.titles) {
       const xa = Math.max(HEAD, xOf(t.start)), xb = Math.min(w, xOf(t.end));
@@ -460,7 +528,7 @@ export function timelineWindow(ws: Workspace, app: App, hooks: { openInspector: 
 
     // automation of the selected shot (or the one under the playhead)
     const selId = [...app.selection.shots][0];
-    const ts = selId ? tl.shots.find((x) => x.shot.id === selId) : null;
+    const ts = selId ? tl.shots.find((x) => x.baseId === selId) : null;
     const ay = L.auto.y + 2, ah = L.auto.hh - 4;
     if (ts && ts.shot.automation.length) {
       const lanes = ts.shot.automation.filter((a) => a.enabled).slice(0, 3);
@@ -573,6 +641,7 @@ export function timelineWindow(ws: Workspace, app: App, hooks: { openInspector: 
     for (const ts of app.timeline.shots) {
       const scene = ts.scene;
       if (scene.shots[0]?.id === ts.shot.id) continue; // scene boundaries move with sections
+      if (ts.baseId !== ts.shot.id || ts.hold) continue; // a held stretch is not a cut
       if (Math.abs(xOf(ts.shot.start) - x) <= 3) return ts;
     }
     return null;
@@ -672,14 +741,14 @@ export function timelineWindow(ws: Workspace, app: App, hooks: { openInspector: 
         return;
       }
       const ts = shotAt(t);
-      app.selectShot(ts?.shot.id ?? null, ev.shiftKey);
+      app.selectShot(ts?.baseId ?? null, ev.shiftKey);
       if (ev.detail >= 2 && ts) {
         app.preview.seek(ts.shot.start);
         hooks.openInspector();
       }
       return;
     }
-    if (lane.id === 'titles' || lane.id === 'events' || lane.id === 'auto') {
+    if (lane.id === 'titles' || lane.id === 'events' || lane.id === 'auto' || lane.id === 'colour') {
       if (app.preview.playing) app.preview.pause();
       scrub(ev);
     }
@@ -724,6 +793,47 @@ export function timelineWindow(ws: Workspace, app: App, hooks: { openInspector: 
     },
     { passive: false },
   );
+  // things dragged from other windows (the Fridge) onto a shot
+  canvas.addEventListener('dragover', (ev) => {
+    if (!hooks.dropType || !ev.dataTransfer?.types.includes(hooks.dropType)) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = 'copy';
+    st.hover = localPoint(canvas, ev).x;
+    paint();
+  });
+  canvas.addEventListener('drop', (ev) => {
+    if (!hooks.dropItem || !ev.dataTransfer || !hooks.dropType || !ev.dataTransfer.types.includes(hooks.dropType)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const p = localPoint(canvas, ev);
+    const t = Math.max(0, Math.min(duration(), tOf(p.x)));
+    const ts = shotAt(t);
+    hooks.dropItem(ev.dataTransfer, t, ts?.baseId ?? null);
+  });
+  canvas.addEventListener('contextmenu', (ev) => {
+    ev.preventDefault();
+    if (!hooks.contextItems) return;
+    const p = localPoint(canvas, ev);
+    if (p.x < HEAD) return;
+    const lane = laneOf(p.y);
+    const t = Math.max(0, Math.min(duration(), tOf(p.x)));
+    let target: TimelineTarget = { kind: 'time', t };
+    const r = app.selection.region;
+    if (lane?.id === 'shots' || lane?.id === 'auto' || lane?.id === 'colour') {
+      const ts = shotAt(t);
+      if (ts) {
+        if (!app.selection.shots.has(ts.baseId)) app.selectShot(ts.baseId);
+        target = { kind: 'shot', id: ts.baseId };
+      }
+    } else if (lane?.id === 'scenes' || lane?.id === 'structure') {
+      const sc = app.project.scenes.find((s) => t >= s.start && t < s.end);
+      if (sc) {
+        if (!app.selection.scenes.has(sc.id)) app.selectScene(sc.id);
+        target = { kind: 'scene', id: sc.id };
+      }
+    } else if (r && t >= r.start && t <= r.end) target = { kind: 'region' };
+    contextMenu(ws.screen, ev, hooks.contextItems(target, t));
+  });
   canvas.addEventListener('dblclick', (ev) => {
     const p = localPoint(canvas, ev);
     if (laneOf(p.y)?.id === 'ruler') app.setRegion(null);

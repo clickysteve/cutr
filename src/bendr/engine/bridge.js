@@ -41,7 +41,7 @@
       MIXMODES: typeof MIXMODES, MIXBLENDS: typeof MIXBLENDS, MIXKEYS: typeof MIXKEYS, FONTS: typeof FONTS,
       GEN_SHAPES: typeof GEN_SHAPES, busSrc: typeof busSrc, canvas: typeof canvas, gl: typeof gl,
       makeRT: typeof makeRT, COMMON: typeof COMMON, VS: typeof VS, draw: typeof draw,
-      perfRec: typeof perfRec, edgeMode: typeof edgeMode,
+      perfRec: typeof perfRec, edgeMode: typeof edgeMode, perfFlat: typeof perfFlat,
     };
     var missing = [];
     for (var k in need) if (need[k] === 'undefined') missing.push(k);
@@ -595,6 +595,8 @@
       for (var i = 0; i < perfRec.data.length; i++) for (var k in perfRec.data[i].v) keys[k] = 1;
       return { frames: perfRec.data.length, len: perfRec.len, keys: Object.keys(keys).length };
     },
+    /** Every control as BENDR's performance recorder samples it (its perfFlat). */
+    perfFlat: function () { return perfFlat(); },
     stats: function () { return { frameNo: frameNo, w: procW, h: procH, ctxLost: !!ctxLost }; },
 
     /** The whole rig as a BENDR patch file object ({app:"bendr", v:5, ...}). */

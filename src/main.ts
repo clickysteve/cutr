@@ -6,7 +6,7 @@
 import './ui/style.css';
 import './ui/cutr.css';
 import { applyPalette, importPalette } from '@slopfactory/core/palette';
-import { App, fmtTime } from './app/app';
+import { App } from './app/app';
 import { COMMANDS, type CommandId } from './director/commands';
 import { classify } from './media/library';
 import { formatBytes, storageEstimate } from './media/store';
@@ -28,7 +28,16 @@ import { personalityDialog } from './ui/personalityDialog';
 import { poolWindow } from './ui/poolWindow';
 import { renderDialog, rendering } from './ui/renderDialog';
 import { songWindow } from './ui/songWindow';
-import { timelineWindow } from './ui/timelineWindow';
+import { timelineWindow, type TimelineTarget } from './ui/timelineWindow';
+import { colourLab } from './ui/colourLab';
+import { frameWindow } from './ui/frameWindow';
+import { rulesWindow } from './ui/rulesWindow';
+import { breedWindow } from './ui/breedWindow';
+import { fridgeWindow, FRIDGE_MIME } from './ui/fridgeWindow';
+import { sendDialog, type SendKind } from './ui/sendDialog';
+import { holdDialog, holdFor, releaseHold } from './ui/holdDialog';
+import type { CtxItem } from './ui/kit';
+import { Fridge } from './fridge/fridge';
 import { installTooltips } from './ui/tooltip';
 import { Button, typing } from './ui/widgets';
 import { buildMenubar, Workspace, type Menu } from './ui/workspace';
@@ -84,12 +93,34 @@ const pool = poolWindow(ws, app, { importMedia: () => void importDialog(), relin
 const monitor = monitorWindow(ws, app);
 let inspector: ReturnType<typeof inspectorWindow>;
 const director = directorWindow(ws, app, { editPersonality: () => void personalityDialog(screen, app) });
-const timeline = timelineWindow(ws, app, { openInspector: () => inspector.show() });
+const timeline = timelineWindow(ws, app, {
+  openInspector: () => inspector.show(),
+  contextItems: (target, t) => contextItems(target, t),
+  dropType: FRIDGE_MIME,
+  dropItem: (data, _t, shotId) => {
+    const id = data.getData(FRIDGE_MIME);
+    if (!id) return false;
+    if (shotId) app.selectShot(shotId);
+    void fridgeWin.applyById(id, shotId);
+    return true;
+  },
+});
 const song = songWindow(ws, app, { loadSong: () => void loadSongDialog(), importLyrics: () => void lyricsDialog() });
 const editor = bendrEditor(ws, app);
 inspector = inspectorWindow(ws, app, { editInBendr: (id) => void editor.open(id) });
 const wPalette = paletteWindow(screen, palettes, { x: 380, y: 60 }, () => timeline.repaint());
-void pool; void monitor; void director;
+const fridge = new Fridge();
+const colour = colourLab(ws, app, screen);
+const frameWin = frameWindow(ws, app);
+const rulesWin = rulesWindow(ws, app, screen);
+const breedWin = breedWindow(ws, app, fridge);
+const send = (kind?: SendKind) => void sendDialog(screen, app, { kind, version: VERSION });
+const fridgeWin = fridgeWindow(ws, app, fridge, screen, {
+  sendToBendr: (item) => void sendDialog(screen, app, { item, fridge, version: VERSION }),
+  breedParent: (slot, item) => breedWin.setParent(slot, item),
+});
+breedWin.setFridgeSource(() => fridgeWin.selected);
+void pool; void monitor; void director; void frameWin; void rulesWin;
 
 // ------------------------------------------------------------------ status bar
 const bar = el('div', '', screen);
@@ -326,7 +357,7 @@ function about(): void {
 
 function keysHelp(): void {
   alertBox(
-    '<b>KEYS</b><br><br>SPACE play / pause · HOME to the start · LEFT / RIGHT one frame · SHIFT+LEFT / RIGHT one beat<br>L loop the region (shift-drag on the ruler to set one; double-click the ruler to clear)<br>D DIRECT · M MUTATE · R RETAKE · S RESHOOT · K LOCK<br>F fit the timeline · + / - zoom · DEL delete the selected shot · ESC clear the selection<br>CMD/CTRL+Z undo · SHIFT+CMD/CTRL+Z redo · CMD/CTRL+S save<br><br>No key fires while you are typing in a field. Range bars: drag, arrows, or double-click to type. Double-click a control\'s name to reset it to the personality\'s value.',
+    '<b>KEYS</b><br><br>SPACE play / pause · HOME to the start · LEFT / RIGHT one frame · SHIFT+LEFT / RIGHT one beat<br>L loop the region (shift-drag on the ruler to set one; double-click the ruler to clear)<br>D DIRECT · M MUTATE · R RETAKE · S RESHOOT · K LOCK · G GRAB THE SHOT INTO THE FRIDGE<br>Right-click the timeline for the commands of a shot, scene or region. Every command is also in the menus.<br>F fit the timeline · + / - zoom · DEL delete the selected shot · ESC clear the selection<br>CMD/CTRL+Z undo · SHIFT+CMD/CTRL+Z redo · CMD/CTRL+S save<br><br>No key fires while you are typing in a field. Range bars: drag, arrows, or double-click to type. Double-click a control\'s name to reset it to the personality\'s value.',
   );
 }
 
@@ -419,8 +450,18 @@ const MENUS: Menu[] = [
     items: () => [
       cmdItem('direct'),
       cmdItem('redirect'),
-      { sep: true },
       cmdItem('mutate'),
+      { label: 'Director Rules…', checked: () => ws.get('rules')?.open ?? false, tip: 'Which kinds of effect the director may use, and how much.', action: () => ws.toggle('rules') },
+      { sep: true },
+      cmdItem('reroll-colour'),
+      cmdItem('reroll-fx'),
+      cmdItem('reroll-cut'),
+      cmdItem('reroll-source'),
+      { sep: true },
+      { label: 'Breed…', tip: 'Make an offspring from two shots or Fridge items.', action: () => breedWin.show() },
+      { label: 'Hold…', tip: 'Carry the selected shot across more of the song.', disabled: () => !app.project.scenes.length, action: () => void holdDialog(screen, app) },
+      { label: 'Release Hold', disabled: () => !holdFor(app, firstShot()), action: () => { if (!releaseHold(app, firstShot())) app.say('No hold here.'); } },
+      { sep: true },
       cmdItem('remix'),
       cmdItem('retake'),
       cmdItem('reshoot'),
@@ -448,18 +489,41 @@ const MENUS: Menu[] = [
   {
     title: 'BENDR',
     items: () => [
-      { label: 'Edit Shot in BENDR…', disabled: () => !firstShot() || !app.engine, action: () => void editor.open(firstShot()!) },
+      { label: 'Edit Current Shot…', disabled: () => !(firstShot() ?? app.shotAt(app.preview.time)) || !app.engine, action: () => void editor.open((firstShot() ?? app.shotAt(app.preview.time))!) },
       { label: 'Open BENDR…', disabled: () => !app.engine, action: () => void editor.open(null) },
-      { label: 'Export Frame as BENDR Patch…', disabled: () => !app.engine, tip: 'The engine\'s full state at the playhead, as a patch standalone BENDR opens.', action: () => void exportPatch() },
+      { sep: true },
+      { label: 'Grab Patch', tip: 'BENDR\'s whole state at the playhead, into the Fridge.', disabled: () => !app.engine, action: () => void fridgeWin.grab('patch') },
+      { label: 'Grab Shot', key: 'G', tip: 'The selected shot (or the one at the playhead), into the Fridge.', action: () => void fridgeWin.grab('shot') },
+      { label: 'Grab Region', disabled: () => !app.selection.region, action: () => void fridgeWin.grab('region') },
+      { label: 'Grab Loop', action: () => void fridgeWin.grab('loop') },
+      { label: 'Grab Still', disabled: () => !app.engine, action: () => void fridgeWin.grab('still') },
+      { label: 'Store Look', action: () => void fridgeWin.grab('look') },
+      { sep: true },
+      { label: 'Send to BENDR…', disabled: () => !app.engine, tip: 'The look, a shot or region as a performance, a clip, a still or a package, as files BENDR opens.', action: () => send() },
+      { label: 'Export BENDR Patch…', disabled: () => !app.engine, tip: 'The engine\'s full state at the playhead, as a patch standalone BENDR opens (checked in BENDR first).', action: () => send('look') },
       { label: 'Apply Patch from Pool to Shot', disabled: () => !firstShot() || !app.project.media.some((m) => m.kind === 'patch'), action: () => editor.applyPoolPatch() },
       { sep: true },
       { label: `Engine: BENDR ${app.engine?.info.version ?? '(not running)'}`, disabled: () => true },
     ],
   },
   {
+    title: 'COLOUR',
+    items: () => [
+      { label: 'Colour Lab…', checked: () => colour.win.open, action: () => colour.showTab(0) },
+      { label: 'Colour Personalities…', action: () => colour.showTab(2) },
+      { label: 'Palette from Image…', action: () => colour.showTab(3) },
+      { label: 'Colour Choreography…', action: () => colour.showTab(4) },
+      { sep: true },
+      cmdItem('reroll-colour'),
+      { label: 'Bypass Colour Processing', checked: () => app.controls.colour.bypass, tip: 'All colour treatments off (saved; they are kept).', action: () => { const c = structuredClone(app.controls); c.colour.bypass = !c.colour.bypass; app.setControls(c, c.colour.bypass ? 'bypass colour' : 'colour on'); } },
+    ],
+  },
+  {
     title: 'VIEW',
     items: () => [
       ...['pool', 'monitor', 'director', 'timeline', 'inspector', 'song'].map((id) => ({ label: ws.get(id)?.o.title ?? id, checked: () => !!ws.get(id)?.open, action: () => ws.toggle(id) })),
+      { sep: true },
+      ...([['fridge', 'The Fridge'], ['frame', 'Frame Control'], ['colour', 'Colour Lab'], ['rules', 'Director Rules'], ['breed', 'Breed']] as const).map(([id, label]) => ({ label, checked: () => !!ws.get(id)?.open, action: () => (id === 'fridge' ? (ws.get(id)?.open ? ws.toggle(id) : fridgeWin.show()) : ws.toggle(id)) })),
       { sep: true },
       { label: 'Fit Timeline', key: 'F', action: () => timeline.fit() },
       { label: 'Zoom In', key: '+', action: () => timeline.zoom(1.5) },
@@ -495,12 +559,6 @@ function setPreroll(s: number): void {
   prefs.preroll = s;
   app.preview.prerollSeconds = s;
   savePrefs();
-}
-
-async function exportPatch(): Promise<void> {
-  if (!app.engine) return;
-  const patch = app.engine.bridge.capturePatch();
-  await saveFile(projectFileName(app.project, `-${fmtTime(app.preview.time).replace(':', 'm')}.json`), new Blob([JSON.stringify(patch, null, 1)], { type: 'application/json' }), 'BENDR patch');
 }
 
 const menubar = buildMenubar(screen, MENUS);
@@ -602,8 +660,83 @@ window.addEventListener('keydown', (e) => {
     case 'f':
       timeline.fit();
       return;
+    case 'g':
+      void fridgeWin.grab('shot');
+      return;
   }
 });
+
+// ------------------------------------------------------------------ timeline right-click
+
+function contextItems(target: TimelineTarget, t: number): CtxItem[] {
+  const c = (id: CommandId, label?: string): CtxItem => ({ label: label ?? COMMANDS.find((x) => x.id === id)!.name, tip: COMMANDS.find((x) => x.id === id)!.tip, disabled: !app.canDirect, action: () => app.command(id) });
+  const common: CtxItem[] = [
+    { sep: true },
+    { label: 'COLOUR LAB…', action: () => colour.showTab(0) },
+    { label: 'FRAME CONTROL…', action: () => frameWin.win.show() },
+  ];
+  if (target.kind === 'shot') {
+    const sh = app.project.scenes.flatMap((s) => s.shots).find((s) => s.id === target.id);
+    const hold = holdFor(app, target.id);
+    return [
+      c('retake'),
+      c('reroll-colour'),
+      c('reroll-fx'),
+      c('reroll-source'),
+      c('mutate'),
+      c('lock', sh?.locked ? 'UNLOCK' : 'LOCK'),
+      { sep: true },
+      { label: hold ? 'CHANGE HOLD…' : 'HOLD…', action: () => void holdDialog(screen, app) },
+      ...(hold ? [{ label: 'RELEASE HOLD', action: () => void releaseHold(app, target.id) }] : []),
+      { sep: true },
+      { label: 'GRAB SHOT (FRIDGE)', action: () => void fridgeWin.grab('shot') },
+      { label: 'STORE LOOK (FRIDGE)', action: () => void fridgeWin.grab('look') },
+      { label: 'BREED AS PARENT A', action: () => { breedWin.show(); breedWin.setParentFromShot('A'); } },
+      { label: 'BREED AS PARENT B', action: () => { breedWin.show(); breedWin.setParentFromShot('B'); } },
+      { sep: true },
+      { label: 'EDIT IN BENDR…', disabled: !app.engine, action: () => void editor.open(target.id) },
+      { label: 'SEND TO BENDR…', disabled: !app.engine, action: () => send('shot') },
+      { label: 'SHOT INSPECTOR…', action: () => inspector.show() },
+      ...common,
+      { label: 'COLOUR THIS SHOT…', action: () => { colour.setScope('shot'); colour.showTab(0); } },
+    ];
+  }
+  if (target.kind === 'scene') {
+    const sc = app.project.scenes.find((s) => s.id === target.id);
+    return [
+      c('reshoot'),
+      c('reroll-colour'),
+      c('reroll-fx'),
+      c('reroll-cut'),
+      c('reroll-source'),
+      c('more'),
+      c('less'),
+      c('lock', sc?.locked ? 'UNLOCK' : 'LOCK'),
+      ...common,
+      { label: 'COLOUR THIS SCENE…', action: () => { colour.setScope('scene'); colour.showTab(0); } },
+    ];
+  }
+  if (target.kind === 'region') {
+    return [
+      { label: 'DIRECT REGION', disabled: !app.canDirect, action: () => app.command('direct') },
+      c('reroll-colour'),
+      c('reroll-fx'),
+      c('reroll-cut'),
+      c('reroll-source'),
+      { sep: true },
+      { label: 'GRAB REGION (FRIDGE)', action: () => void fridgeWin.grab('region') },
+      { label: 'GRAB LOOP (FRIDGE)', action: () => void fridgeWin.grab('loop') },
+      { label: 'SEND REGION TO BENDR…', disabled: !app.engine, action: () => send('region') },
+      { label: 'COLOUR THIS REGION…', action: () => { colour.setScope('region'); colour.showTab(0); } },
+      { label: 'CLEAR REGION', action: () => app.setRegion(null) },
+    ];
+  }
+  return [
+    { label: 'ADD MARKER HERE', action: () => app.commit({ ...app.project, markers: [...app.project.markers, { id: 'mk' + Date.now(), time: t, label: 'M' + (app.project.markers.length + 1) }] }, 'marker') },
+    { label: 'GRAB LOOP HERE (FRIDGE)', action: () => { app.preview.seek(t); void fridgeWin.grab('loop'); } },
+    { label: 'GRAB STILL HERE (FRIDGE)', disabled: !app.engine, action: () => { app.preview.seek(t); void fridgeWin.grab('still'); } },
+  ];
+}
 
 // ------------------------------------------------------------------ drag and drop
 

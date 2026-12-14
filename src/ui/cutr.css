@@ -353,3 +353,190 @@
   z-index: 50000;
   pointer-events: none;
 }
+
+/* ------------------------------------------------------------ control windows (kit.ts) */
+.chk {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 8px;
+  font-family: var(--font-tiny);
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+.chk-box {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  position: relative;
+}
+.chk.on .chk-box {
+  background: linear-gradient(45deg, transparent 0 44%, var(--ink) 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 0 44%, var(--ink) 44% 56%, transparent 56%), var(--paper);
+}
+.chk.disabled {
+  opacity: 0.5;
+}
+.chk:focus-visible {
+  outline: 1px dotted var(--ink);
+}
+.kit-head {
+  position: absolute;
+  font-size: 8px;
+  font-family: var(--font-tiny);
+  border-bottom: 1px solid var(--ink);
+  line-height: 10px;
+}
+.kit-head span {
+  background: var(--paper);
+  padding-right: 3px;
+}
+.swatches {
+  position: absolute;
+  display: flex;
+  border: 1px solid var(--ink);
+}
+.swatches > div {
+  flex: 1;
+}
+.kit-list {
+  position: absolute;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  overflow-y: auto;
+  font-size: 9px;
+}
+.kit-list .item {
+  padding: 1px 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+.kit-list .item.sel {
+  background: var(--selection);
+  color: var(--paper);
+}
+.kit-grid {
+  position: absolute;
+  overflow-y: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 3px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  padding: 2px;
+}
+.kit-card {
+  position: relative;
+  width: 82px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  font-size: 8px;
+  font-family: var(--font-tiny);
+  cursor: default;
+}
+.kit-card.sel {
+  outline: 2px solid var(--selection);
+}
+.kit-card .thumb {
+  width: 80px;
+  height: 45px;
+  display: block;
+  background: #000;
+  object-fit: cover;
+}
+.kit-card .cap {
+  padding: 1px 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kit-card .cap.sel {
+  background: var(--selection);
+  color: var(--paper);
+}
+.kit-card .star {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  font-size: 8px;
+  line-height: 8px;
+  padding: 0 1px;
+}
+.drop-zone {
+  position: absolute;
+  border: 1px dashed var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 8px;
+  font-family: var(--font-tiny);
+  background: var(--paper);
+}
+.drop-zone.over {
+  background: var(--ink);
+  color: var(--paper);
+}
+.drop-zone canvas {
+  max-width: 100%;
+  max-height: 100%;
+  image-rendering: auto;
+  cursor: crosshair;
+}
+.pal-chip {
+  position: absolute;
+  border: 1px solid var(--ink);
+  cursor: default;
+}
+.pal-chip.sel {
+  outline: 2px solid var(--selection);
+  outline-offset: 1px;
+}
+.pal-chip .lock {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  font-size: 7px;
+  line-height: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  border-top: 1px solid var(--ink);
+  border-right: 1px solid var(--ink);
+  padding: 0 1px;
+}
+.ctx-menu {
+  position: absolute;
+  z-index: 100000;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  box-shadow: 2px 2px 0 var(--ink);
+  font-size: 9px;
+  min-width: 150px;
+}
+.ctx-menu .item {
+  padding: 2px 8px;
+  white-space: nowrap;
+  cursor: default;
+}
+.ctx-menu .item:hover,
+.ctx-menu .item.hot {
+  background: var(--selection);
+  color: var(--paper);
+}
+.ctx-menu .item.disabled {
+  opacity: 0.45;
+  background: none;
+  color: var(--ink);
+}
+.ctx-menu .sep {
+  border-top: 1px solid var(--ink);
+  margin: 1px 0;
+}
