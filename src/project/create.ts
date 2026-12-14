@@ -6,14 +6,14 @@ import { newControls } from '../control/defaults';
 import { PERSONALITY_BY_ID } from '../director/personalities';
 import type { TempoMapData } from '../timing/tempo';
 import { newId } from '../util/rng';
-import { GENERATOR_VERSION, PROJECT_FORMAT, PROJECT_VERSION, type Project, type Section } from './schema';
+import { GENERATOR_VERSION, PROJECT_FORMAT, PROJECT_VERSION_BASE, type Project, type Section } from './schema';
 
 export function newProject(name = 'UNTITLED', personality = 'public-access'): Project {
   const now = new Date().toISOString();
   const p = PERSONALITY_BY_ID[personality];
   return {
     format: PROJECT_FORMAT,
-    version: PROJECT_VERSION,
+    version: PROJECT_VERSION_BASE,
     generator: GENERATOR_VERSION,
     id: newId('p'),
     name,

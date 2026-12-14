@@ -26,8 +26,9 @@ import { applyControls, rulesActive, type ViewBypass } from '../control/apply';
 import type { Finish } from '../control/colour';
 import { controlsOf } from '../control/defaults';
 import { applyHolds } from '../control/hold';
+import { applyPerformances } from './performance';
 import { eventFactor } from '../control/rules';
-import type { Hold } from '../control/types';
+import type { ColourTreatment, FrameSettings, Hold } from '../control/types';
 
 export const SHOT_CHANNELS: Channel[] = ['A', 'B', 'C'];
 export const TITLE_CHANNEL: Channel = 'D';
@@ -91,6 +92,12 @@ export interface FrameState {
   title: Title | null;
   /** CUTR's finishing pass (Colour Lab grade), null when it would change nothing */
   finish: Finish | null;
+  /** the composed Colour Lab treatment behind `finish`, and the hue cycle's offset (for BENDR GRADE) */
+  grade?: { treatment: ColourTreatment | null; hue: number };
+  /** the frame settings in force: for the picture, and for each shot channel (for BENDR FRAME GUARD) */
+  frame?: { master: FrameSettings; ch: Partial<Record<Channel, FrameSettings>> };
+  /** BENDR performances returned into the project that shaped this frame (ids) */
+  performances?: string[];
 }
 
 export function buildTimeline(project: Project, analysis: SongAnalysis | null, bypass?: ViewBypass): Timeline {
@@ -360,6 +367,7 @@ export function evaluate(tl: Timeline, t: number): FrameState {
     finish: null,
   };
   f.finish = applyControls(tl, f, tl.byKey, abMix);
+  if (!tl.bypass?.performances) applyPerformances(tl, f);
   return f;
 }
 

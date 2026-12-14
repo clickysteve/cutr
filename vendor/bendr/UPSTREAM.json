@@ -1,11 +1,15 @@
 {
   "repository": "https://github.com/clickysteve/bendr",
-  "commit": "3719f0b41b5d467f2313e78ace0408b3878e1d2d",
-  "commitDate": "2026-12-02T00:38:04Z",
-  "version": "v38.8",
+  "commit": "c3a2da4118111417526c976fb1c2f036fe749525",
+  "commitDate": "2026-12-14T13:55:25+00:00",
+  "version": "v39.0",
   "file": "bendr.html",
   "builtWith": "python3 build.py (upstream, unmodified)",
-  "sha256": "43355e3da4182fdc94ba98451599867db30bc1a5089de7b1a50a49da2c0689ba",
+  "sha256": "1e68133a480c84d9dd3d2e2389be0d55bcc914cc7e0c088a7c87d93a8fd351c9",
   "license": "MIT (see LICENSE in this folder)",
-  "notes": "Byte-identical to upstream index.html at this commit. CUTR never edits this file: scripts/build-engine.mjs injects CUTR's adapter scripts into a generated copy."
+  "notes": "Byte-identical to upstream index.html at this commit. CUTR never edits this file: scripts/build-engine.mjs injects CUTR's adapter scripts into a generated copy.",
+  "interchange": {
+    "file": "bendr-interchange.mjs",
+    "sha256": "c2c662fb1556608c85ffae688bcf49b5622fd90ce811e72bdae88e5ca2cd1c6c"
+  }
 }

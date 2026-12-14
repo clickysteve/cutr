@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased: BENDR interchange (project format 3, only when used)
+
+Select a passage, take it to BENDR as an editable performance, and bring the edits back. Needs
+BENDR v39 (pinned and verified by hash). See
+[docs/BENDR-INTEGRATION.md](docs/BENDR-INTEGRATION.md#send-to-bendr).
+
+### Added
+
+- **Performances in take version 2**: source changes and channel resets at each cut, generator
+  settings, shot timings as named marks, mixer transitions, every control's movement, the
+  Colour Lab as BENDR GRADE, Frame Control as BENDR FRAME GUARD, the song as the take's audio,
+  and up to 4 seconds of pre-roll so feedback is full when the passage starts.
+- **Fidelity report** in the SEND dialog, area by area (SUPPORTED, RECORDED, PRE-ROLL,
+  APPROXIMATE, NOT CARRIED, NONE IN SPAN). It never claims a visually exact match.
+- **Open in BENDR (Live Link)**: BENDR in its own window, footage sent once by content hash,
+  window to window, with strict origin, window and session checks. The file route still works.
+- **Return from BENDR** (RETURN in BENDR, or a file): REPLACE SELECTED TREATMENT, APPLY AS
+  PERFORMANCE OVERLAY, MERGE COMPATIBLE CHANGES or SAVE RETURNED TREATMENT TO THE FRIDGE, with
+  conflict detection when CUTR changed meanwhile. One undo step.
+- **BENDR > Performances…** (on/off, amount, GO, send back, remove), **Compare: Bypass
+  Performances**, and performance bars on the timeline.
+- **Project format 3**, written only by projects with a returned performance; others are still
+  saved as format 2. See [docs/PROJECT-FORMAT.md](docs/PROJECT-FORMAT.md#version-3-returned-bendr-performances).
+
+### Fixed
+
+- Exporting or recording footage shorter than its shot no longer waits 8 seconds a frame once
+  the clip has reached its last frame.
+
 ## 0.2.0: Creative control (project format 2)
 
 Makes the parts of a generated video independently controllable, keeps happy accidents, and
