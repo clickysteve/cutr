@@ -7,7 +7,7 @@
  */
 import type { App } from '../app/app';
 import { BendrEngine } from '../bendr/adapter';
-import { evaluate } from '../timeline/evaluate';
+import { loadShotClean } from '../bendr/shotPatch';
 import { findShot, updateShot } from '../timeline/edit';
 import { el } from './dom';
 import { Button } from './widgets';
@@ -60,28 +60,10 @@ export function bendrEditor(ws: Workspace, app: App) {
       return;
     }
     applyBtn.disabled = false;
-    const { shot } = found;
-    if (shot.patch) {
-      b.applyPatch(shot.patch);
-    } else {
-      // the shot as the director made it, at its start
-      const f = evaluate(app.timeline, Math.min(shot.end - 1e-3, shot.start + 1e-3));
-      const st = f.live.find((l) => l.key === shot.id);
-      if (st) {
-        const src = st.source;
-        if (src.kind === 'media') {
-          const url = await app.library.url(src.mediaId);
-          const kind = app.library.kind(src.mediaId);
-          if (url && kind) await b.setSource('A', kind === 'video' ? { kind: 'video', url } : { kind: 'image', url, animated: app.library.animated(src.mediaId) });
-        } else if (src.kind === 'pattern') await b.setSource('A', { kind: 'pattern', pattern: src.pattern });
-        else if (src.kind === 'synth') await b.setSource('A', { kind: 'synth', genMode: { shape: src.shape, wave: src.wave, col: src.col } });
-        else if (src.kind === 'text') await b.setSource('A', { kind: 'text', text: src.text });
-        b.setChannelParams('A', st.params);
-      }
-      b.setMasterParams(f.master);
-      b.setGlobals({ ...f.globals, bus1: ['A', 'B'], bus2: ['C', 'D'] });
-    }
-    const idx = app.timeline.shots.findIndex((x) => x.shot.id === shot.id);
+    const ts = app.timeline.shots.find((x) => x.shot.id === shotId) ?? null;
+    const { missing } = ts ? await loadShotClean(b, app, app.timeline, ts) : { missing: undefined };
+    if (missing) app.say(`${missing} could not be loaded into BENDR.`);
+    const idx = app.timeline.shots.findIndex((x) => x.shot.id === shotId);
     label.textContent = `SHOT ${idx + 1}: EDIT CHANNEL A AND THE OUTPUT SECTION, THEN APPLY TO SHOT.`;
   }
 
@@ -90,7 +72,7 @@ export function bendrEditor(ws: Workspace, app: App) {
     const patch = engine.bridge.capturePatch();
     patch.cutrChannel = 'A';
     app.commit(updateShot(app.project, shotId, { patch }), 'BENDR edit');
-    app.say('Applied the BENDR patch to the shot. CLEAR HAND EDITS in the shot inspector gives it back to the director.');
+    app.say('Applied the BENDR patch to the shot. CLEAR EDITS in the SHOT window gives it back to the director.');
   }
 
   function close(): void {
