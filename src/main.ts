@@ -114,7 +114,7 @@ const timeline = timelineWindow(ws, app, {
 });
 const song = songWindow(ws, app, { loadSong: () => void loadSongDialog(), importLyrics: () => void lyricsDialog() });
 const editor = bendrEditor(ws, app);
-inspector = inspectorWindow(ws, app, { editInBendr: (id) => void editor.open(id) });
+inspector = inspectorWindow(ws, app, { editInBendr: (id) => void editor.open(id), savePatch: (id) => void sendDialog(screen, app, { kind: 'scene', shotId: id, version: VERSION }) });
 const wPalette = paletteWindow(screen, palettes, { x: 380, y: 60 }, () => timeline.repaint());
 const fridge = new Fridge();
 const colour = colourLab(ws, app, screen);
@@ -538,7 +538,7 @@ const MENUS: Menu[] = [
       { label: 'Store Look', action: () => void fridgeWin.grab('look') },
       { sep: true },
       { label: 'Open in BENDR (Live Link)…', disabled: () => !app.engine, tip: 'The selected region or shot as an editable performance in BENDR\'s own window. RETURN in BENDR brings the edit back.', action: () => send('live') },
-      { label: 'Send to BENDR…', disabled: () => !app.engine, tip: 'The look, a shot or region as a performance, a clip, a still or a package, as files BENDR opens.', action: () => send() },
+      { label: 'Send to BENDR…', disabled: () => !app.engine, tip: 'A scene as a patch, the look, a shot or region as a performance, a clip, a still or a package, as files BENDR opens.', action: () => send() },
       { label: 'Return from BENDR File…', tip: 'Open a performance BENDR saved (its SAVE button) and choose what to keep.', action: () => void (async () => { const [f] = await chooseFiles('.json,application/json'); const p = f ? await isReturnedPerformance(f) : null; if (f && !p) void alertDialog(screen, 'That file has no BENDR performance in it.'); else if (p) await returnDialog(screen, app, p, fridge); })() },
       { label: 'Performances…', tip: 'BENDR performances in this project: switch off, compare, send back, remove.', action: () => void performancesDialog(screen, app, { sendBack }) },
       { label: 'Compare: Bypass Performances', checked: () => !!app.bypass.performances, action: () => app.setBypass('performances', !app.bypass.performances) },

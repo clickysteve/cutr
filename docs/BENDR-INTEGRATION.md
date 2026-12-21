@@ -83,12 +83,12 @@ the effects that cannot be reproduced exactly.
 ## Editing a shot in BENDR
 
 BENDR > Edit Shot in BENDR… (or EDIT IN BENDR… in the SHOT window) opens a second BENDR in
-**editor mode**: BENDR's full interface, running its own loop, with the shot loaded into channel
+**editor mode**: BENDR's full interface, running its own loop, with the shot loaded cleanly into channel
 A (source, look at the shot's start, master section, mixer globals). APPLY TO SHOT stores
 BENDR's own patch (`capturePatch()`, BENDR's file format, `{app: "bendr", v: 5, ...}`) on the
 shot, with `cutrChannel: "A"` recording which channel holds the shot. From then on the shot's
 look and master come from the patch; CUTR-only information (automation, events, transition,
-timing) stays in the CUTR project. CLEAR HAND EDITS in the SHOT window goes back to the
+timing) stays in the CUTR project. CLEAR EDITS in the SHOT window goes back to the
 director's look.
 
 Patches dropped into the media pool can be applied to a shot.
@@ -116,6 +116,7 @@ web and each keeps its own state.
 | Choice | What BENDR gets |
 | --- | --- |
 | OPEN IN BENDR (LIVE LINK) | The performance below, in BENDR's own window, over the live link (next section). |
+| SCENE AS PATCH | `<name>-shot<n>.json`: the shot under the playhead on its own, set up exactly as EDIT IN BENDR sets it up (channel A, its look at its start, the output section, bus 1 fader on A, no transition, events or title). A shot with footage is saved as `<name>-shot<n>.bendr.zip` with the patch, the file and a README. Also SAVE AS PATCH… in the SHOT window, for that shot. LOAD it in BENDR and drop any footage on channel A. |
 | CURRENT LOOK | `<name>.bendr.json`: BENDR's patch format (`{app: "bendr", v: 5, ...}`) at the playhead, with the Colour Lab as GRADE, Frame Control as FRAME GUARD, and each channel's source by spec (footage by content hash). |
 | SHOT / REGION (performance) | The same patch with a **take, version 2**: the span rendered exactly as the export renders it, BENDR's own `perfFlat()` sampled 24 times a second and stored as changes only, plus each source change and channel reset on a keyframe at its exact moment, GRADE and FRAME GUARD lanes, the song (by hash) as the take's audio, and section marks. |
 | RENDERED CLIP | An MP4 or WebM of the span, with or without the song. |

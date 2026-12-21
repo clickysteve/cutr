@@ -476,3 +476,35 @@ export async function buildPackage(app: App, i: PackageInput, tl: Timeline = app
   });
   return { bytes: createZip(entries), missing };
 }
+
+/**
+ * SCENE AS PATCH with footage: the patch and the shot's media file in a .zip, since a BENDR patch
+ * can name a file but not hold it.
+ */
+export async function buildShotZip(app: App, name: string, patch: BendrPatch, mediaId: string, notes: string[], tl: Timeline = app.timeline): Promise<{ bytes: Uint8Array; file: string | null }> {
+  const enc = new TextEncoder();
+  const entries = [{ name: `${name}.json`, data: enc.encode(JSON.stringify(patch)) }];
+  const m = tl.project.media.find((x) => x.id === mediaId);
+  const rec = m ? await app.library.store.get(m.hash) : null;
+  let file: string | null = null;
+  if (m && rec) {
+    file = m.name.replace(/[^\w.\- ]+/g, '_');
+    entries.push({ name: file, data: new Uint8Array(await rec.blob.arrayBuffer()) });
+  }
+  entries.push({
+    name: 'README.txt',
+    data: enc.encode(
+      [
+        `CUTR -> BENDR: ${name}`,
+        '',
+        `1. Open BENDR and use its LOAD button on ${name}.json.`,
+        file ? `2. Drop ${file} on BENDR's channel A.` : '2. The footage file was missing from CUTR\'s library, so it is not included.',
+        '',
+        'Not carried over:',
+        ...(notes.length ? notes.map((d) => ' - ' + d) : [' - nothing']),
+        '',
+      ].join('\n'),
+    ),
+  });
+  return { bytes: createZip(entries), file };
+}
