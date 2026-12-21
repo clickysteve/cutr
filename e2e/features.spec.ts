@@ -379,6 +379,82 @@ async function renderAt(page: Page, t: number): Promise<void> {
   }, t);
 }
 
+test('SCENE AS PATCH: the shot under the playhead, alone on channel A, opens in the real standalone BENDR', async ({ page, context }) => {
+  await directed(page);
+  // the dialog offers it, and picks it by default
+  await page.evaluate(() => { const s = window.cutr.timeline.shots[3]!; window.cutr.preview.seek((s.shot.start + s.shot.end) / 2); });
+  await menu(page, 'BENDR', /Send to BENDR/);
+  const opt = page.locator('.drow', { hasText: 'SCENE AS PATCH' });
+  await expect(opt).toBeVisible();
+  await expect(opt.locator('input')).toBeChecked();
+  await page.locator('button', { hasText: 'Cancel' }).last().click();
+
+  // a feed source too, which EDIT IN BENDR used to leave off
+  await page.evaluate(async () => {
+    const m = '/src/timeline/edit.ts';
+    const { updateShot } = (await import(/* @vite-ignore */ m)) as typeof import('../src/timeline/edit');
+    const s = window.cutr.timeline.shots[5]!;
+    window.cutr.commit(updateShot(window.cutr.project, s.baseId, { source: { kind: 'feed', feed: 'PGM' } }), 'feed');
+  });
+  const out = await page.evaluate(async () => {
+    const m = '/src/bendr/shotPatch.ts';
+    const sp = (await import(/* @vite-ignore */ m)) as typeof import('../src/bendr/shotPatch');
+    const m2 = '/src/bendr/handoff.ts';
+    const h = (await import(/* @vite-ignore */ m2)) as typeof import('../src/bendr/handoff');
+    const tl = window.cutr.timeline;
+    const res: { json: string; src: unknown; ok: boolean }[] = [];
+    for (const i of [3, 5]) {
+      const ts = tl.shots[i]!;
+      const { patch } = await sp.captureShotPatch(window.cutr, tl, ts);
+      const v = await h.verifyPatch(patch);
+      res.push({ json: JSON.stringify(patch), src: ts.shot.source, ok: v.ok });
+    }
+    return res;
+  });
+  type P = { chan: Record<string, Record<string, number>>; master: Record<string, number>; busSrc: { b1: string[] }; srcMode: Record<string, { mode: string; pattern?: string; feed?: string }>; genMode: Record<string, { shape: number; wave: number; col: number }>; cutrChannel: string; perfTake: unknown[] };
+  for (const o of out) {
+    expect(o.ok).toBe(true);
+    const p = JSON.parse(o.json) as P;
+    const src = o.src as { kind: string; pattern?: string; shape?: number; col?: number; feed?: string };
+    // the shot alone: channel A on air, no transition, no title
+    expect(p.cutrChannel).toBe('A');
+    expect(p.busSrc.b1).toEqual(['A', 'B']);
+    expect(p.master.abMix).toBe(0);
+    expect(p.master.busMix).toBe(0);
+    expect(p.perfTake).toEqual([]);
+    if (src.kind === 'pattern') expect(p.srcMode.A).toMatchObject({ mode: 'pattern', pattern: src.pattern });
+    if (src.kind === 'synth') { expect(p.srcMode.A!.mode).toBe('synth'); expect(p.genMode.A).toMatchObject({ shape: src.shape, col: src.col }); }
+    if (src.kind === 'feed') expect(p.srcMode.A).toMatchObject({ mode: 'feed', feed: src.feed });
+  }
+  expect((out[1]!.src as { kind: string }).kind).toBe('feed');
+
+  // the actual standalone BENDR, unmodified, opens it with its own LOAD path
+  const bendr = await context.newPage();
+  const errors: string[] = [];
+  bendr.on('pageerror', (e) => errors.push(e.message));
+  await bendr.goto('/vendor/bendr/bendr.html');
+  await bendr.waitForFunction(() => typeof (window as unknown as { restoreState?: unknown }).restoreState === 'function');
+  await bendr.waitForTimeout(1000);
+  for (const o of out) {
+    const got = await bendr.evaluate((json) => {
+      const st = JSON.parse(json) as P;
+      (window as unknown as { restoreState(s: unknown): void }).restoreState(st);
+      const g = (s: string) => (0, eval)(s) as unknown;
+      const S = g('SRC') as Record<string, { mode: string; pattern: string; feed: string }>;
+      const chanBase = g('chanBase') as Record<string, Record<string, number>>;
+      const wrong = Object.keys(st.chan.A!).filter((k) => Math.abs(Number(chanBase.A![k]) - Number(st.chan.A![k])) > 1e-6);
+      return { mode: S.A!.mode, pattern: S.A!.pattern, feed: S.A!.feed, b1: (g('busSrc') as { b1: string[] }).b1, abMix: (g('mBase') as Record<string, number>).abMix, wrong: wrong.slice(0, 5) };
+    }, o.json);
+    const p = JSON.parse(o.json) as P;
+    expect(got.wrong).toEqual([]);
+    expect(got.b1).toEqual(['A', 'B']);
+    expect(got.abMix).toBe(0);
+    if (p.srcMode.A) expect(got.mode).toBe(p.srcMode.A.mode);
+  }
+  await bendr.waitForTimeout(500);
+  expect(errors).toEqual([]);
+});
+
 test('BREED: two shots make a deterministic child, the parents stay as they were, APPLY is one undo step', async ({ page }) => {
   await directed(page);
   const ids = await page.evaluate(() => [window.cutr.timeline.shots[1]!.baseId, window.cutr.timeline.shots[5]!.baseId, window.cutr.timeline.shots[8]!.baseId]);

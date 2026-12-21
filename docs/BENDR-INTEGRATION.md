@@ -81,12 +81,12 @@ the effects that cannot be reproduced exactly.
 ## Editing a shot in BENDR
 
 BENDR > Edit Shot in BENDR… (or EDIT IN BENDR… in the SHOT window) opens a second BENDR in
-**editor mode**: BENDR's full interface, running its own loop, with the shot loaded into channel
+**editor mode**: BENDR's full interface, running its own loop, with the shot loaded cleanly into channel
 A (source, look at the shot's start, master section, mixer globals). APPLY TO SHOT stores
 BENDR's own patch (`capturePatch()`, BENDR's file format, `{app: "bendr", v: 5, ...}`) on the
 shot, with `cutrChannel: "A"` recording which channel holds the shot. From then on the shot's
 look and master come from the patch; CUTR-only information (automation, events, transition,
-timing) stays in the CUTR project. CLEAR HAND EDITS in the SHOT window goes back to the
+timing) stays in the CUTR project. CLEAR EDITS in the SHOT window goes back to the
 director's look.
 
 Patches dropped into the media pool can be applied to a shot.
@@ -107,6 +107,7 @@ the web, and BENDR's site keeps its own state.
 
 | Choice | File | How BENDR opens it |
 | --- | --- | --- |
+| SCENE AS PATCH | `<name>-shot<n>.json`: the shot under the playhead on its own, set up exactly as EDIT IN BENDR sets it up (channel A, its look at its start, the output section, bus 1 fader on A, no transition, events or title). A shot with footage is saved as `<name>-shot<n>.bendr.zip` with the patch, the file and a README. Also SAVE AS PATCH… in the SHOT window, for that shot. | LOAD in BENDR; drop any footage on channel A. |
 | CURRENT LOOK | `<name>.bendr.json`: `capturePatch()` at the playhead, BENDR's own format (`{app: "bendr", v: 5, ...}`). | LOAD in BENDR, or drop the file on it. |
 | SHOT / REGION (performance) | The same patch with `perfTake` and `perfLen` filled in: the span rendered exactly as the export renders it, with BENDR's own `perfFlat()` sampled at BENDR's `PERF_HZ` (24 a second) and stored as changes only, as BENDR's recorder stores a take. | LOAD, then PLAY in BENDR's performance section. |
 | RENDERED CLIP | An MP4 or WebM of the span from the exporter, with or without the song. | Drop on a BENDR channel as footage. |

@@ -4,7 +4,8 @@
  * before they are saved. See src/bendr/handoff.ts.
  */
 import type { App } from '../app/app';
-import { buildPackage, captureLook, capturePerformance, disclosures, verifyPatch, type Span } from '../bendr/handoff';
+import { buildPackage, buildShotZip, captureLook, capturePerformance, disclosures, verifyPatch, type Span } from '../bendr/handoff';
+import { captureShotPatch, shotAtTime } from '../bendr/shotPatch';
 import type { BendrPatch } from '../bendr/types';
 import type { Fridge, FridgeItem } from '../fridge/fridge';
 import { trialProject } from '../fridge/grab';
@@ -18,9 +19,10 @@ import { el, esc } from './dom';
 import { saveFile } from './files';
 import { runExport } from './renderDialog';
 
-export type SendKind = 'look' | 'shot' | 'region' | 'clip' | 'still' | 'package';
+export type SendKind = 'scene' | 'look' | 'shot' | 'region' | 'clip' | 'still' | 'package';
 
 const KINDS: { id: SendKind; label: string; tip: string }[] = [
+  { id: 'scene', label: 'SCENE AS PATCH (SHOT AT PLAYHEAD)', tip: 'The shot under the playhead on its own, on channel A, as a patch BENDR\'s LOAD opens. A shot with footage is saved as a .zip with the file.' },
   { id: 'look', label: 'CURRENT LOOK (EDITABLE PATCH)', tip: 'BENDR\'s whole state at the playhead, as a patch BENDR\'s LOAD opens.' },
   { id: 'shot', label: 'SHOT AS PERFORMANCE', tip: 'The selected shot as a patch with a BENDR performance take (every control at 24 Hz).' },
   { id: 'region', label: 'REGION AS PERFORMANCE', tip: 'The selected region as a patch with a performance take.' },
@@ -31,7 +33,7 @@ const KINDS: { id: SendKind; label: string; tip: string }[] = [
 
 const safe = (s: string) => s.replace(/[^\w.\- ]+/g, '_').slice(0, 60) || 'cutr';
 
-export async function sendDialog(screen: HTMLElement, app: App, opts: { kind?: SendKind; item?: FridgeItem | null; fridge?: Fridge; version: string } = { version: '' }): Promise<void> {
+export async function sendDialog(screen: HTMLElement, app: App, opts: { kind?: SendKind; item?: FridgeItem | null; fridge?: Fridge; version: string; shotId?: string } = { version: '' }): Promise<void> {
   if (!app.driver || !app.engine) return void alertDialog(screen, app.engineError ?? 'BENDR is not running yet.');
   const item = opts.item ?? null;
   // a Fridge item plays in place of the current shot on a trial timeline (never committed)
@@ -50,24 +52,30 @@ export async function sendDialog(screen: HTMLElement, app: App, opts: { kind?: S
     const host = tl.shots.find((s) => tr.t >= s.shot.start && tr.t < s.shot.end)!;
     itemSpan = { start: host.shot.start, end: host.shot.end };
   }
-  let kind: SendKind = opts.kind ?? (item ? 'shot' : app.selection.region ? 'region' : app.selection.shots.size ? 'shot' : 'look');
+  let kind: SendKind = opts.kind ?? (app.selection.region && !item ? 'region' : 'scene');
   let withAudio = true;
   let info: HTMLDivElement;
   const spanOf = (k: SendKind): Span | null => {
+    if (itemSpan && k === 'scene') return itemSpan;
     if (itemSpan) return k === 'look' || k === 'still' ? { start: (itemSpan.start + itemSpan.end) / 2, end: (itemSpan.start + itemSpan.end) / 2 } : itemSpan;
     const t = app.preview.time;
     if (k === 'look' || k === 'still') return { start: t, end: t };
+    if (k === 'scene') {
+      const ts = (opts.shotId ? tl.shots.find((x) => x.shot.id === opts.shotId) : null) ?? shotAtTime(tl, t);
+      return ts ? { start: ts.shot.start, end: ts.shot.end } : null;
+    }
     if (k === 'region') return app.selection.region;
     const id = [...app.selection.shots][0] ?? app.shotAt(t);
     const sh = app.project.scenes.flatMap((s) => s.shots).find((s) => s.id === id);
     if (k === 'shot') return sh ? { start: sh.start, end: sh.end } : null;
     return app.selection.region ?? (sh ? { start: sh.start, end: sh.end } : null);
   };
+  const notes = (k: SendKind, sp: Span) => (k === 'scene' ? sceneNotes(app, sp, tl) : disclosures(app, sp, k === 'shot' || k === 'region' ? 'performance' : k, tl));
   const refresh = () => {
     const sp = spanOf(kind);
-    const d = sp ? disclosures(app, sp, kind === 'shot' || kind === 'region' ? 'performance' : kind, tl) : [];
+    const d = sp ? notes(kind, sp) : [];
     info.innerHTML = !sp
-      ? kind === 'region' ? 'Choose a region first: shift-drag on the timeline ruler.' : 'Select a shot (or put the playhead on one).'
+      ? kind === 'region' ? 'Choose a region first: shift-drag on the timeline ruler.' : kind === 'scene' ? 'Put the playhead on a shot.' : 'Select a shot (or put the playhead on one).'
       : `${sp.end > sp.start ? `${sp.start.toFixed(2)} to ${sp.end.toFixed(2)} s.` : `At ${sp.start.toFixed(2)} s.`}<br>${d.length ? '<b>NOT CARRIED OVER:</b><br>' + d.map((x) => '- ' + esc(x)).join('<br>') : 'Everything here is BENDR\'s own: nothing is left out.'}<br><br>BENDR opens these with its own LOAD button. Nothing is uploaded.`;
   };
   const go = await openDialog<boolean>(screen, `<b>SEND TO BENDR</b>${item ? ` · ${esc(item.name)}` : ''}`, [{ label: 'Cancel', value: false }, { label: 'Save…', value: true, isDefault: true }], false, (box) => {
@@ -92,11 +100,31 @@ export async function sendDialog(screen: HTMLElement, app: App, opts: { kind?: S
   }, 400);
   if (!go) return;
   const sp = spanOf(kind);
-  if (!sp) return app.say(kind === 'region' ? 'Choose a region first.' : 'Select a shot first.');
+  if (!sp) return app.say(kind === 'region' ? 'Choose a region first.' : kind === 'scene' ? 'Put the playhead on a shot first.' : 'Select a shot first.');
   const base = safe(item?.name ?? projectFileName(app.project, '').replace(/\.cutr$/, ''));
-  const d = disclosures(app, sp, kind === 'shot' || kind === 'region' ? 'performance' : kind, tl);
+  const d = notes(kind, sp);
   try {
-    if (kind === 'look') {
+    if (kind === 'scene') {
+      const ts = shotAtTime(tl, sp.start);
+      if (!ts) return app.say('Put the playhead on a shot first.');
+      app.setBusy({ label: 'Capturing the shot', fraction: 0.4 });
+      const { patch } = await captureShotPatch(app, tl, ts);
+      app.setBusy(null);
+      const name = `${base}-shot${ts.index + 1}`;
+      const src = ts.shot.patch ? null : ts.shot.source;
+      if (src?.kind === 'media') {
+        app.setBusy({ label: 'Checking the patch in BENDR', fraction: 0.6 });
+        const v = await verifyPatch(patch);
+        if (!v.ok) {
+          app.setBusy(null);
+          return void alertDialog(screen, `BENDR could not read this patch back: ${esc(v.problem ?? 'unknown')}. It was not saved.`);
+        }
+        const { bytes, file } = await buildShotZip(app, name, patch, src.mediaId, d, tl);
+        app.setBusy(null);
+        const ok = await saveFile(`${name}.bendr.zip`, new Blob([bytes as BlobPart], { type: 'application/zip' }), 'BENDR patch with footage');
+        if (ok) app.say(file ? `Saved ${name}.bendr.zip: LOAD ${name}.json in BENDR, then drop ${file} on channel A.` : `Saved ${name}.bendr.zip. The footage was missing from the library, so only the patch is inside.`);
+      } else await savePatch(screen, app, patch, name, d);
+    } else if (kind === 'look') {
       app.setBusy({ label: 'Capturing the look', fraction: 0.5 });
       const patch = await captureLook(app, sp.start, tl);
       app.setBusy(null);
@@ -158,4 +186,14 @@ async function savePatch(screen: HTMLElement, app: App, patch: BendrPatch, name:
   }
   const ok = await saveFile(`${name}.json`, new Blob([JSON.stringify(patch)], { type: 'application/json' }), 'BENDR patch');
   if (ok) app.say(`Saved ${name}.json${frames ? ` with a ${frames}-keyframe performance` : ''}. Checked in BENDR: it loads.${notes.length ? ` Not carried over: ${notes.length} thing${notes.length > 1 ? 's' : ''} (listed in the dialog).` : ''}`);
+}
+
+/** What a single-shot patch leaves out. */
+function sceneNotes(app: App, sp: Span, tl: Timeline): string[] {
+  const ts = shotAtTime(tl, sp.start);
+  if (!ts) return [];
+  const out = disclosures(app, sp, 'look', tl).filter((x) => !x.startsWith('Footage and stills'));
+  if (!ts.shot.patch && ts.shot.source.kind === 'media') out.unshift('Footage and stills: a BENDR patch can name a file but not hold it. The file is saved beside the patch in the .zip: drop it on BENDR\'s channel A.');
+  if (ts.shot.automation.some((l) => l.enabled) || tl.events.some((e) => e.time < sp.end && e.time + e.duration > sp.start)) out.push('The look is the shot at its start. Movement over the shot (automation, flashes, strobes and other events) is not part of a patch.');
+  return out;
 }

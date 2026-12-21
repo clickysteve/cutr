@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Send to BENDR > SCENE AS PATCH** (the default choice) and **SAVE AS PATCH…** in the SHOT
+  window: one shot, on its own on BENDR's channel A, as a patch BENDR's LOAD opens. A shot with
+  footage is saved as a `.zip` with the file beside the patch.
+
+### Changed
+
+- EDIT IN BENDR loads the shot without the events or title that overlap its start, and now
+  brings shader and feed sources across too (`src/bendr/shotPatch.ts`, shared with SCENE AS
+  PATCH). CLEAR HAND EDITS in the SHOT window is now labelled CLEAR EDITS.
+
 ## 0.2.0: Creative control (project format 2)
 
 Makes the parts of a generated video independently controllable, keeps happy accidents, and

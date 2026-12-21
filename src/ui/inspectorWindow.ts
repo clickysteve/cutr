@@ -31,7 +31,7 @@ function transitionOf(kind: TransitionKind, old: Transition): Transition {
   return t;
 }
 
-export function inspectorWindow(ws: Workspace, app: App, actions: { editInBendr: (shotId: string) => void }) {
+export function inspectorWindow(ws: Workspace, app: App, actions: { editInBendr: (shotId: string) => void; savePatch: (shotId: string) => void }) {
   const win = ws.add({ id: 'inspector', title: 'SHOT', x: 906, y: 140, w: 300, h: 280, closable: true, open: false });
   const b = win.body;
   let shown = '';
@@ -185,8 +185,9 @@ export function inspectorWindow(ws: Workspace, app: App, actions: { editInBendr:
     new Button(b, [122, by, 56, 16], 'SPLIT', { tip: 'Split at the playhead (S on the timeline is RESHOOT; use this or EDIT > SPLIT).', onPress: () => apply((id) => splitShot(app.project, id, app.preview.time), 'split') });
     new Button(b, [180, by, 56, 16], 'DELETE', { tip: 'Delete; the neighbour takes its time.', onPress: () => apply((id) => deleteShot(app.project, id), 'delete shot') });
     new Button(b, [238, by, 54, 16], 'DUP', { tip: 'Copy this shot over the next one.', onPress: () => apply((id) => duplicateShot(app.project, id), 'duplicate') });
-    new Button(b, [6, by + 20, 140, 16], 'EDIT IN BENDR…', { tip: 'Open this shot\'s look in BENDR\'s own interface, then apply it back.', onPress: () => actions.editInBendr(s.id) });
-    const clearB = new Button(b, [150, by + 20, 142, 16], 'CLEAR HAND EDITS', {
+    new Button(b, [100, by + 20, 92, 16], 'SAVE AS PATCH…', { tip: 'Save this shot on its own as a BENDR patch file (BENDR\'s LOAD opens it).', onPress: () => actions.savePatch(s.id) });
+    new Button(b, [6, by + 20, 92, 16], 'EDIT IN BENDR…', { tip: 'Open this shot\'s look in BENDR\'s own interface, then apply it back.', onPress: () => actions.editInBendr(s.id) });
+    const clearB = new Button(b, [194, by + 20, 98, 16], 'CLEAR EDITS', {
       tip: 'Let regeneration replace this shot again (removes the edited mark and any BENDR patch).',
       onPress: () => {
         const sh = cur();

@@ -107,7 +107,7 @@ const timeline = timelineWindow(ws, app, {
 });
 const song = songWindow(ws, app, { loadSong: () => void loadSongDialog(), importLyrics: () => void lyricsDialog() });
 const editor = bendrEditor(ws, app);
-inspector = inspectorWindow(ws, app, { editInBendr: (id) => void editor.open(id) });
+inspector = inspectorWindow(ws, app, { editInBendr: (id) => void editor.open(id), savePatch: (id) => void sendDialog(screen, app, { kind: 'scene', shotId: id, version: VERSION }) });
 const wPalette = paletteWindow(screen, palettes, { x: 380, y: 60 }, () => timeline.repaint());
 const fridge = new Fridge();
 const colour = colourLab(ws, app, screen);
@@ -500,7 +500,7 @@ const MENUS: Menu[] = [
       { label: 'Grab Still', disabled: () => !app.engine, action: () => void fridgeWin.grab('still') },
       { label: 'Store Look', action: () => void fridgeWin.grab('look') },
       { sep: true },
-      { label: 'Send to BENDR…', disabled: () => !app.engine, tip: 'The look, a shot or region as a performance, a clip, a still or a package, as files BENDR opens.', action: () => send() },
+      { label: 'Send to BENDR…', disabled: () => !app.engine, tip: 'A scene as a patch, the look, a shot or region as a performance, a clip, a still or a package, as files BENDR opens.', action: () => send() },
       { label: 'Export BENDR Patch…', disabled: () => !app.engine, tip: 'The engine\'s full state at the playhead, as a patch standalone BENDR opens (checked in BENDR first).', action: () => send('look') },
       { label: 'Apply Patch from Pool to Shot', disabled: () => !firstShot() || !app.project.media.some((m) => m.kind === 'patch'), action: () => editor.applyPoolPatch() },
       { sep: true },
