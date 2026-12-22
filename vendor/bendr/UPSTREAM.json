@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/clickysteve/bendr",
-  "commit": "c3a2da4118111417526c976fb1c2f036fe749525",
-  "commitDate": "2026-12-14T13:55:25+00:00",
+  "commit": "9d7315a879294509bf0789280307e7d08cf26f31",
+  "commitDate": "2026-12-22T02:15:09+00:00",
   "version": "v39.0",
   "file": "bendr.html",
   "builtWith": "python3 build.py (upstream, unmodified)",
