@@ -71,9 +71,16 @@ generated video can be changed on its own:
   and list views, drag onto the timeline, mutate, breed, use as a director ingredient or build a
   personality from favourites. Portable `.cutr-fridge.zip` export and import.
 - **Send to BENDR** (BENDR > Send to BENDR…): the current look as a BENDR patch, a shot or region
-  as a BENDR performance, a rendered clip (with or without the song), a still, or a package.
-  Every patch is checked by loading it into BENDR before it is saved, and the dialog says what
-  BENDR cannot reproduce.
+  as an editable BENDR performance (source changes, generator settings, shot timings, effects
+  and automation, the Colour Lab as BENDR GRADE, Frame Control as BENDR FRAME GUARD, mixer
+  transitions), a rendered clip (with or without the song), a still, or a package. The dialog
+  shows, area by area, what is carried exactly and what is only approximate.
+- **Open in BENDR (Live Link)** (BENDR > Open in BENDR (Live Link)…): the same performance in
+  BENDR's own window, footage sent once by content hash and never through any server. Edit it
+  in BENDR, press RETURN there, and choose in CUTR how it comes back: replace the passage, lay
+  it over as a performance you can switch off, merge the compatible changes into the shots, or
+  keep it in The Fridge. One undo takes a return back. Return from BENDR File… does the same
+  with a saved BENDR patch.
 - **Director Rules** (DIRECT > Director Rules…): 26 effect families, each OFF, LOW, NORMAL or
   HIGH with a ceiling; eleven presets; for future generation and, reversibly, the existing
   arrangement.
@@ -134,13 +141,13 @@ shows a warning. OPTIONS also has reduced motion for the interface.
 | | |
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How CUTR is put together, and the Phase 0 assumptions. |
-| [docs/BENDR-INTEGRATION.md](docs/BENDR-INTEGRATION.md) | How the real BENDR engine runs inside CUTR, determinism, updating BENDR. |
+| [docs/BENDR-INTEGRATION.md](docs/BENDR-INTEGRATION.md) | How the real BENDR engine runs inside CUTR, determinism, sending to and returning from BENDR, the live link, updating BENDR. |
 | [docs/CREATIVE-CONTROL.md](docs/CREATIVE-CONTROL.md) | Frame Control, the Colour Lab, palettes, the colour lane, The Fridge, Send to BENDR, rerolls, Breed and Hold. |
 | [docs/DIRECTORS.md](docs/DIRECTORS.md) | The director, the fourteen controls, the twelve personalities, Director Rules, rerolls, breeding and holds. |
-| [docs/PROJECT-FORMAT.md](docs/PROJECT-FORMAT.md) | `.cutr` and `.cutr.zip` files (format 2), and The Fridge's storage and files. |
+| [docs/PROJECT-FORMAT.md](docs/PROJECT-FORMAT.md) | `.cutr` and `.cutr.zip` files (format 2, or 3 when a project holds a returned BENDR performance), the migration from older formats, and The Fridge's storage and files. |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Development, build, tests and deployment. |
 | [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | Browser requirements and known limitations. |
-| [docs/BENDR-CHANGES-PROPOSED.md](docs/BENDR-CHANGES-PROPOSED.md) | Changes to standalone BENDR that would help, proposed and not made. |
+| [docs/BENDR-CHANGES-PROPOSED.md](docs/BENDR-CHANGES-PROPOSED.md) | The changes to BENDR this integration needed, and where each was made. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each release. |
 | [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) | BENDR, Slop Factory Core, The Breakery, muxers, fonts. |
 

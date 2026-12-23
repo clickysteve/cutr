@@ -556,3 +556,31 @@
 .abs {
   position: absolute;
 }
+
+/* SEND TO BENDR: what a performance carries, area by area (1-bit, like the rest) */
+.mdialog table.fidelity {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0;
+  font-size: 10px;
+}
+.mdialog table.fidelity td {
+  padding: 2px 4px;
+  border-top: 1px dotted var(--ink);
+  vertical-align: top;
+}
+.mdialog table.fidelity td:first-child { white-space: nowrap; }
+.mdialog table.fidelity td.fs { white-space: nowrap; }
+/* carried, or recorded as movement: plain; approximate or needing pre-roll: marked; not carried:
+   reversed out; nothing of that kind in the span: faint */
+.mdialog .fs-APPROXIMATE,
+.mdialog .fs-PREROLL { text-decoration: underline dotted; }
+.mdialog .fs-NOTCARRIED { background: var(--ink); color: var(--paper); }
+.mdialog .fs-NONEINSPAN { opacity: 0.4; }
+
+/* BENDR > PERFORMANCES */
+.mdialog .perflist { max-height: 300px; overflow-y: auto; margin-bottom: 6px; }
+.mdialog .perfrow { display: flex; align-items: center; gap: 6px; }
+.mdialog .perfrow .pname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdialog .perfrow .mbutton { padding: 1px 6px; }
+.mdialog .perfrow .perfamt { position: relative; width: 80px; height: 14px; flex: none; }

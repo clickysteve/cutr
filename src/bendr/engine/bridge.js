@@ -545,6 +545,9 @@
         var timer = setTimeout(function () { fin(false); }, 8000);
         v.addEventListener('seeked', on);
         try { v.currentTime = to; } catch (e) { fin(false); }
+        // a seek to where the video already is (held on its last frame, past a short clip's end)
+        // starts nothing, so no 'seeked' comes: the frame there is the one to show
+        if (!done && !v.seeking) fin(v.readyState >= 2);
       });
     },
     /** Realtime: keep a video channel playing near `t` (seeks only when it has drifted). */

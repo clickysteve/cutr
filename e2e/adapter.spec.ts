@@ -10,8 +10,8 @@ test('the real BENDR engine starts through the adapter and renders', async ({ pa
     const d = e.info;
     return { version: d.version, params: d.params.length, channels: d.channels };
   });
-  expect(info.version).toMatch(/^v38\./);
-  expect(info.params).toBe(442);
+  expect(info.version).toMatch(/^v39\./);
+  expect(info.params).toBe(472);
   expect(info.channels).toEqual(['A', 'B', 'C', 'D']);
 
   // a test card on channel A, rendered twice from a reset with the same seed: identical pixels

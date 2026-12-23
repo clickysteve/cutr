@@ -23,6 +23,18 @@ if (sha !== up.sha256) {
   console.error('Do not edit the vendored BENDR build: run scripts/update-bendr.mjs instead.');
   process.exit(1);
 }
+// BENDR's interchange module (formats, grade maths, frame guard, hashing), vendored beside the
+// build from the same commit and checked the same way. CUTR imports it as is.
+if (!up.interchange) {
+  console.error('build-engine: UPSTREAM.json names no interchange module: run scripts/update-bendr.mjs.');
+  process.exit(1);
+}
+const inter = readFileSync(join(root, 'vendor/bendr', up.interchange.file));
+const isha = createHash('sha256').update(inter).digest('hex');
+if (isha !== up.interchange.sha256) {
+  console.error(`build-engine: vendor/bendr/${up.interchange.file} does not match UPSTREAM.json (sha256 ${isha} != ${up.interchange.sha256}).`);
+  process.exit(1);
+}
 const pre = readFileSync(join(root, 'src/bendr/engine/pre.js'), 'utf8');
 const bridge = readFileSync(join(root, 'src/bendr/engine/bridge.js'), 'utf8');
 let text = html.toString('utf8');

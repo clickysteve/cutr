@@ -276,8 +276,8 @@ test('THE FRIDGE: G grabs a shot with a real rendered thumbnail; apply, export, 
 
 test('SEND TO BENDR: a performance in BENDR\'s own format plays back in the real standalone BENDR', async ({ page, context }) => {
   await directed(page);
-  // a span with several cuts in it, so the take has to change things
-  // across a cut, with a Colour Lab grade: two things a BENDR take cannot carry
+  // a span with several cuts in it, so the take has to change sources across a cut, with a
+  // Colour Lab grade
   const span = await page.evaluate(() => { const s = window.cutr.timeline.shots; return { start: s[2]!.shot.start, end: s[3]!.shot.end }; });
   await page.evaluate(() => { const c = structuredClone(window.cutr.controls); c.colour.master = { correct: { saturation: 1.6 }, damage: {}, amount: 1, palette: null }; window.cutr.setControls(c, 'grade'); });
   const out = await page.evaluate(async (span) => {
@@ -296,9 +296,15 @@ test('SEND TO BENDR: a performance in BENDR\'s own format plays back in the real
   expect(out.verify.ok).toBe(true);
   expect(out.frames).toBeGreaterThan(5);
   expect(out.keys).toBeGreaterThan(10);
-  // what BENDR cannot do is said out loud
-  expect(out.notes.join(' ')).toMatch(/finishing pass/);
-  expect(out.notes.join(' ')).toMatch(/source loads at each cut are not part of a BENDR take/);
+  // take version 2: the source changes at the cuts travel in the take, and the Colour Lab
+  // grade travels as BENDR GRADE
+  const take = JSON.parse(out.json) as { perfV: number; perfSources: unknown[]; perfTake: { t: number; v: Record<string, number>; src?: Record<string, number> }[] };
+  expect(take.perfV).toBe(2);
+  expect(take.perfSources.length).toBeGreaterThanOrEqual(1);
+  expect(take.perfTake.some((k) => k.t > 0 && k.src)).toBe(true);
+  expect(take.perfTake[0]!.v['M:gradeSat']).toBeCloseTo(1.6, 6);
+  // what is only approximate is said out loud
+  expect(out.notes.join(' ')).toMatch(/AUDIO RESPONSE/);
   const fs = await import('node:fs');
   fs.mkdirSync('test-results', { recursive: true });
   fs.writeFileSync('test-results/cutr-performance.bendr.json', out.json);

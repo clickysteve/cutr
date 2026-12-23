@@ -30,6 +30,8 @@ export interface ViewBypass {
   frame?: boolean;
   colour?: boolean;
   rules?: boolean;
+  /** returned BENDR performances (project format 3) */
+  performances?: boolean;
 }
 
 export function rulesActive(c: ProjectControls, v: ViewBypass | undefined): boolean {
@@ -117,8 +119,10 @@ export function applyControls(tl: Timeline, f: FrameState, byKey: Map<string, Ti
     if (lane && grade) grade = withLane(grade, lane);
     else if (lane) grade = withLane({ correct: {}, damage: {}, amount: 1 }, lane);
     if (lane?.treatment) for (const l of shotChannels) damageToChannel(lane.treatment, l.params);
-    if (grade) finish = toFinish(grade, hueCycleOffset(tl, f.time, grade.damage.hueCycle ?? 0));
-  }
+    const hue = grade ? hueCycleOffset(tl, f.time, grade.damage.hueCycle ?? 0) : 0;
+    if (grade) finish = toFinish(grade, hue);
+    f.grade = { treatment: grade, hue };
+  } else f.grade = { treatment: null, hue: 0 };
 
   // 3. DIRECTOR RULES on the existing arrangement
   if (rulesActive(c, v)) {
@@ -134,9 +138,11 @@ export function applyControls(tl: Timeline, f: FrameState, byKey: Map<string, Ti
 
   // 4. FRAME CONTROL
   let showing: TimelineShot | null = f.shot;
+  const perCh: Partial<Record<ChannelState['ch'], FrameSettings>> = {};
   for (const l of shotChannels) {
     const ts = tsOf(l);
     const fs = frameFor(c, ts, v);
+    perCh[l.ch] = fs;
     protectChannel(l.params, fs, sourceAspect(p, l));
   }
   const showingCh = (f.master.abMix ?? 0) > 0.5 && f.live[1] && !f.live[1].key.startsWith('title:') ? f.live[1] : f.live[0];
@@ -144,6 +150,7 @@ export function applyControls(tl: Timeline, f: FrameState, byKey: Map<string, Ti
   const fm = frameFor(c, showing, v);
   protectMaster(f.master, fm);
   f.globals.edgeMode = fm.mode === 'free' ? 0 : EDGE_MODE[fm.edgeFill];
+  f.frame = { master: fm, ch: perCh };
   return finish;
 }
 

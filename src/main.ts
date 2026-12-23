@@ -35,6 +35,13 @@ import { rulesWindow } from './ui/rulesWindow';
 import { breedWindow } from './ui/breedWindow';
 import { fridgeWindow, FRIDGE_MIME } from './ui/fridgeWindow';
 import { sendDialog, type SendKind } from './ui/sendDialog';
+import { returnDialog } from './ui/returnDialog';
+import { performancesDialog } from './ui/performancesDialog';
+import { BendrLink } from './bendr/link';
+import { mediaBlob } from './bendr/handoff';
+import { spanFingerprint } from './timeline/performance';
+import type { BendrPatch } from './bendr/types';
+import type { PerformanceOverlay } from './project/schema';
 import { holdDialog, holdFor, releaseHold } from './ui/holdDialog';
 import type { CtxItem } from './ui/kit';
 import { Fridge } from './fridge/fridge';
@@ -114,9 +121,38 @@ const colour = colourLab(ws, app, screen);
 const frameWin = frameWindow(ws, app);
 const rulesWin = rulesWindow(ws, app, screen);
 const breedWin = breedWindow(ws, app, fridge);
-const send = (kind?: SendKind) => void sendDialog(screen, app, { kind, version: VERSION });
+// the live link to standalone BENDR (src/bendr/link.ts): created once, opened on request
+const link = new BendrLink({
+  onReturn: (patch) => void returnDialog(screen, app, patch, fridge),
+  onState: (_s, note) => { if (note) app.say(note); },
+  media: (hash) => mediaBlob(app, hash),
+});
+(window as unknown as { cutrLink: BendrLink }).cutrLink = link; // for the browser tests
+const send = (kind?: SendKind) => void sendDialog(screen, app, { kind, version: VERSION, link });
+/** Open a returned performance in BENDR again, to keep editing it. */
+function sendBack(o: PerformanceOverlay): void {
+  try {
+    if (!link.connect()) return;
+  } catch (e) {
+    return void alertDialog(screen, esc(e instanceof Error ? e.message : String(e)));
+  }
+  const patch: BendrPatch = structuredClone(o.patch);
+  const ext = (patch.ext ?? {}) as Record<string, Record<string, unknown>>;
+  ext.cutr = { ...(ext.cutr ?? {}), v: 1, project: app.project.id, projectName: app.project.name, span: { start: o.start, end: o.end }, origin: o.origin ?? o.start, base: spanFingerprint(app.project, o.start, o.end), ref: 'cutr-' + Math.random().toString(36).slice(2, 10), sentAt: new Date().toISOString() };
+  patch.ext = ext;
+  link.send(patch, o.name).then((r) => app.say(`"${o.name}" is in BENDR again${r.sent ? ` (${r.sent} file${r.sent === 1 ? '' : 's'} sent)` : ''}. RETURN in BENDR brings the edit back.`), (e: Error) => app.say(e.message));
+}
+/** A BENDR file chosen or dropped: a performance comes back through RETURN, a look goes in the pool. */
+async function isReturnedPerformance(f: File): Promise<BendrPatch | null> {
+  try {
+    const o = JSON.parse(await f.text()) as BendrPatch;
+    return o && o.app === 'bendr' && Array.isArray(o.perfTake) && o.perfTake.length ? o : null;
+  } catch {
+    return null;
+  }
+}
 const fridgeWin = fridgeWindow(ws, app, fridge, screen, {
-  sendToBendr: (item) => void sendDialog(screen, app, { item, fridge, version: VERSION }),
+  sendToBendr: (item) => void sendDialog(screen, app, { item, fridge, version: VERSION, link }),
   breedParent: (slot, item) => breedWin.setParent(slot, item),
 });
 breedWin.setFridgeSource(() => fridgeWin.selected);
@@ -167,6 +203,7 @@ async function importFiles(files: File[]): Promise<void> {
     const kind = classify(f);
     try {
       if (kind === 'song') await app.loadSong(f);
+      else if (kind === 'patch' && (await isReturnedPerformance(f))) await returnDialog(screen, app, (await isReturnedPerformance(f))!, fridge);
       else if (kind === 'video' || kind === 'image' || kind === 'patch' || kind === 'text') {
         app.setBusy({ label: `Importing ${f.name}`, fraction: added.length / files.length });
         if (app.project.media.some((m) => m.name === f.name && m.bytes === f.size)) {
@@ -500,7 +537,11 @@ const MENUS: Menu[] = [
       { label: 'Grab Still', disabled: () => !app.engine, action: () => void fridgeWin.grab('still') },
       { label: 'Store Look', action: () => void fridgeWin.grab('look') },
       { sep: true },
+      { label: 'Open in BENDR (Live Link)…', disabled: () => !app.engine, tip: 'The selected region or shot as an editable performance in BENDR\'s own window. RETURN in BENDR brings the edit back.', action: () => send('live') },
       { label: 'Send to BENDR…', disabled: () => !app.engine, tip: 'A scene as a patch, the look, a shot or region as a performance, a clip, a still or a package, as files BENDR opens.', action: () => send() },
+      { label: 'Return from BENDR File…', tip: 'Open a performance BENDR saved (its SAVE button) and choose what to keep.', action: () => void (async () => { const [f] = await chooseFiles('.json,application/json'); const p = f ? await isReturnedPerformance(f) : null; if (f && !p) void alertDialog(screen, 'That file has no BENDR performance in it.'); else if (p) await returnDialog(screen, app, p, fridge); })() },
+      { label: 'Performances…', tip: 'BENDR performances in this project: switch off, compare, send back, remove.', action: () => void performancesDialog(screen, app, { sendBack }) },
+      { label: 'Compare: Bypass Performances', checked: () => !!app.bypass.performances, action: () => app.setBypass('performances', !app.bypass.performances) },
       { label: 'Export BENDR Patch…', disabled: () => !app.engine, tip: 'The engine\'s full state at the playhead, as a patch standalone BENDR opens (checked in BENDR first).', action: () => send('look') },
       { label: 'Apply Patch from Pool to Shot', disabled: () => !firstShot() || !app.project.media.some((m) => m.kind === 'patch'), action: () => editor.applyPoolPatch() },
       { sep: true },

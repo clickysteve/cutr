@@ -4,7 +4,8 @@
  * before they are saved. See src/bendr/handoff.ts.
  */
 import type { App } from '../app/app';
-import { buildPackage, buildShotZip, captureLook, capturePerformance, disclosures, verifyPatch, type Span } from '../bendr/handoff';
+import { buildPackage, buildShotZip, captureLook, capturePerformance, disclosures, fidelity, verifyPatch, type Span } from '../bendr/handoff';
+import type { BendrLink } from '../bendr/link';
 import { captureShotPatch, shotAtTime } from '../bendr/shotPatch';
 import type { BendrPatch } from '../bendr/types';
 import type { Fridge, FridgeItem } from '../fridge/fridge';
@@ -19,9 +20,10 @@ import { el, esc } from './dom';
 import { saveFile } from './files';
 import { runExport } from './renderDialog';
 
-export type SendKind = 'scene' | 'look' | 'shot' | 'region' | 'clip' | 'still' | 'package';
+export type SendKind = 'live' | 'scene' | 'look' | 'shot' | 'region' | 'clip' | 'still' | 'package';
 
 const KINDS: { id: SendKind; label: string; tip: string }[] = [
+  { id: 'live', label: 'OPEN IN BENDR (LIVE LINK)', tip: 'The selected region (or shot) as an editable BENDR performance, opened in BENDR in its own window. Edit there, press RETURN in BENDR, and choose here what to keep. Footage goes straight to that window, once, by content hash; nothing is uploaded.' },
   { id: 'scene', label: 'SCENE AS PATCH (SHOT AT PLAYHEAD)', tip: 'The shot under the playhead on its own, on channel A, as a patch BENDR\'s LOAD opens. A shot with footage is saved as a .zip with the file.' },
   { id: 'look', label: 'CURRENT LOOK (EDITABLE PATCH)', tip: 'BENDR\'s whole state at the playhead, as a patch BENDR\'s LOAD opens.' },
   { id: 'shot', label: 'SHOT AS PERFORMANCE', tip: 'The selected shot as a patch with a BENDR performance take (every control at 24 Hz).' },
@@ -33,7 +35,7 @@ const KINDS: { id: SendKind; label: string; tip: string }[] = [
 
 const safe = (s: string) => s.replace(/[^\w.\- ]+/g, '_').slice(0, 60) || 'cutr';
 
-export async function sendDialog(screen: HTMLElement, app: App, opts: { kind?: SendKind; item?: FridgeItem | null; fridge?: Fridge; version: string; shotId?: string } = { version: '' }): Promise<void> {
+export async function sendDialog(screen: HTMLElement, app: App, opts: { kind?: SendKind; item?: FridgeItem | null; fridge?: Fridge; version: string; shotId?: string; link?: BendrLink | null } = { version: '' }): Promise<void> {
   if (!app.driver || !app.engine) return void alertDialog(screen, app.engineError ?? 'BENDR is not running yet.');
   const item = opts.item ?? null;
   // a Fridge item plays in place of the current shot on a trial timeline (never committed)
@@ -65,22 +67,40 @@ export async function sendDialog(screen: HTMLElement, app: App, opts: { kind?: S
       return ts ? { start: ts.shot.start, end: ts.shot.end } : null;
     }
     if (k === 'region') return app.selection.region;
+    if (k === 'live' && app.selection.region) return app.selection.region;
     const id = [...app.selection.shots][0] ?? app.shotAt(t);
     const sh = app.project.scenes.flatMap((s) => s.shots).find((s) => s.id === id);
     if (k === 'shot') return sh ? { start: sh.start, end: sh.end } : null;
     return app.selection.region ?? (sh ? { start: sh.start, end: sh.end } : null);
   };
-  const notes = (k: SendKind, sp: Span) => (k === 'scene' ? sceneNotes(app, sp, tl) : disclosures(app, sp, k === 'shot' || k === 'region' ? 'performance' : k, tl));
+  const isPerf = (k: SendKind) => k === 'shot' || k === 'region' || k === 'package' || k === 'live';
+  const notes = (k: SendKind, sp: Span) => (k === 'scene' ? sceneNotes(app, sp, tl) : disclosures(app, sp, k === 'shot' || k === 'region' || k === 'live' ? 'performance' : k, tl));
+  // the default button says what it does: opening BENDR, or saving a file
+  const label = () => {
+    const b = info?.closest('.mdialog')?.querySelector<HTMLElement>('.mbutton.default');
+    if (b) b.textContent = kind === 'live' ? 'Open BENDR' : 'Save…';
+  };
   const refresh = () => {
+    label();
     const sp = spanOf(kind);
-    const d = sp ? notes(kind, sp) : [];
-    info.innerHTML = !sp
-      ? kind === 'region' ? 'Choose a region first: shift-drag on the timeline ruler.' : kind === 'scene' ? 'Put the playhead on a shot.' : 'Select a shot (or put the playhead on one).'
-      : `${sp.end > sp.start ? `${sp.start.toFixed(2)} to ${sp.end.toFixed(2)} s.` : `At ${sp.start.toFixed(2)} s.`}<br>${d.length ? '<b>NOT CARRIED OVER:</b><br>' + d.map((x) => '- ' + esc(x)).join('<br>') : 'Everything here is BENDR\'s own: nothing is left out.'}<br><br>BENDR opens these with its own LOAD button. Nothing is uploaded.`;
+    if (!sp) {
+      info.innerHTML = kind === 'region' ? 'Choose a region first: shift-drag on the timeline ruler.' : kind === 'scene' ? 'Put the playhead on a shot.' : 'Select a shot (or put the playhead on one).';
+      return;
+    }
+    const where = sp.end > sp.start ? `${sp.start.toFixed(2)} to ${sp.end.toFixed(2)} s.` : `At ${sp.start.toFixed(2)} s.`;
+    if (isPerf(kind) && sp.end > sp.start) {
+      const fi = fidelity(app, sp, tl);
+      info.innerHTML = `${where} <b>EDITABLE TRANSFER</b> · VISUALLY EXACT: ${fi.visuallyExact}<table class="fidelity">${fi.rows.map((r) => `<tr><td>${esc(r.area)}</td><td class="fs fs-${r.status.replace(/[^A-Z]/g, '')}">${esc(r.status)}</td><td>${esc(r.note)}</td></tr>`).join('')}</table>` +
+        (kind === 'live' ? (opts.link ? `${opts.link.open ? 'BENDR is linked: this replaces what it is playing.' : 'BENDR opens in a new window, linked to CUTR.'} Nothing is uploaded.` : 'The live link is not available here.') : 'BENDR opens these with its own LOAD button. Nothing is uploaded.');
+      return;
+    }
+    const d = notes(kind, sp);
+    info.innerHTML = `${where}<br>${d.length ? '<b>NOT CARRIED OVER:</b><br>' + d.map((x) => '- ' + esc(x)).join('<br>') : 'Everything here is BENDR\'s own: nothing is left out.'}<br><br>BENDR opens these with its own LOAD button. Nothing is uploaded.`;
   };
   const go = await openDialog<boolean>(screen, `<b>SEND TO BENDR</b>${item ? ` · ${esc(item.name)}` : ''}`, [{ label: 'Cancel', value: false }, { label: 'Save…', value: true, isDefault: true }], false, (box) => {
     for (const k of KINDS) {
-      if (item && (k.id === 'region')) continue;
+      if (item && (k.id === 'region' || k.id === 'live')) continue;
+      if (k.id === 'live' && !opts.link) continue;
       const row = el('label', 'drow', box);
       const r = el('input', '', row) as HTMLInputElement;
       r.type = 'radio';
@@ -97,10 +117,19 @@ export async function sendDialog(screen: HTMLElement, app: App, opts: { kind?: S
     el('span', '', ar, undefined, ' CLIP WITH THE SONG');
     info = el('div', 'dinfo', box);
     refresh();
-  }, 400);
+    setTimeout(label, 0);
+  }, 620);
   if (!go) return;
   const sp = spanOf(kind);
   if (!sp) return app.say(kind === 'region' ? 'Choose a region first.' : kind === 'scene' ? 'Put the playhead on a shot first.' : 'Select a shot first.');
+  if (kind === 'live' && opts.link) {
+    // open the window now, while the click still counts as the user's (pop-up rules)
+    try {
+      if (!opts.link.connect()) return;
+    } catch (e) {
+      return void alertDialog(screen, esc(e instanceof Error ? e.message : String(e)));
+    }
+  }
   const base = safe(item?.name ?? projectFileName(app.project, '').replace(/\.cutr$/, ''));
   const d = notes(kind, sp);
   try {
@@ -129,10 +158,17 @@ export async function sendDialog(screen: HTMLElement, app: App, opts: { kind?: S
       const patch = await captureLook(app, sp.start, tl);
       app.setBusy(null);
       await savePatch(screen, app, patch, `${base}-look`, d);
-    } else if (kind === 'shot' || kind === 'region' || kind === 'package') {
+    } else if (kind === 'shot' || kind === 'region' || kind === 'package' || kind === 'live') {
       const ac = new AbortController();
-      const perf = await capturePerformance(app, sp, (f) => app.setBusy({ label: 'Recording the BENDR performance', fraction: f }), ac.signal, tl);
+      const perf = await capturePerformance(app, sp, (f) => app.setBusy({ label: 'Recording the BENDR performance', fraction: f }), ac.signal, tl, { cutrVersion: opts.version });
       app.setBusy(null);
+      if (kind === 'live' && opts.link) {
+        app.setBusy({ label: 'Sending to BENDR', fraction: 0.9 });
+        const r = await opts.link.send(perf.patch, `${base} ${sp.start.toFixed(1)}-${sp.end.toFixed(1)} s`);
+        app.setBusy(null);
+        app.say(`In BENDR: ${perf.frames} keyframes over ${perf.len.toFixed(2)} s${perf.preroll ? ` (+${perf.preroll.toFixed(2)} s pre-roll)` : ''}. ${r.sent ? `Sent ${r.sent} file${r.sent === 1 ? '' : 's'}. ` : ''}${r.skipped ? `${r.skipped} BENDR already had. ` : ''}${r.missing.length ? `Not here to send: ${r.missing.join(', ')}. ` : ''}Press RETURN in BENDR to bring your edit back.`);
+        return;
+      }
       if (kind === 'package') {
         app.setBusy({ label: 'Packing', fraction: 0.8 });
         const thumb = await (async () => {

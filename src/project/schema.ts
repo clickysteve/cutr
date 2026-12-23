@@ -1,5 +1,5 @@
 /**
- * The CUTR project format (version 2).
+ * The CUTR project format (version 3; see docs/PROJECT-FORMAT.md for the migration).
  *
  *   PROJECT
  *     SONG            the master audio (by content hash) and its editable timing
@@ -11,6 +11,8 @@
  *       SHOTS         a source, a look (BENDR parameters), a transition in, automation, events
  *     CONTROLS        non-destructive overrides: Frame Control, Colour Lab, palettes, Director
  *                     Rules, holds, reroll seeds (src/control/types.ts; version 2)
+ *     PERFORMANCES    BENDR performances brought back from BENDR, laid over a span of the
+ *                     arrangement without changing it (version 3, only when there are any)
  *
  * Media and the song are referenced by id and content hash, never embedded: the bytes live in
  * IndexedDB (and in .cutr.zip bundles). The song analysis is derived data, cached by song hash
@@ -22,7 +24,10 @@ import type { SectionKind } from '../analysis/model';
 import type { ProjectControls } from '../control/types';
 
 export const PROJECT_FORMAT = 'cutr';
-export const PROJECT_VERSION = 2;
+/** the newest format this CUTR reads and writes */
+export const PROJECT_VERSION = 3;
+/** the format a project is written in when it needs nothing newer (older CUTRs open it) */
+export const PROJECT_VERSION_BASE = 2;
 /**
  * Bump when the director's choices change for the same inputs. Projects keep the generator
  * version that made them; regenerating with a newer one may give a different arrangement.
@@ -302,6 +307,43 @@ export interface Project {
   controls?: ProjectControls;
   /** user colour personalities kept with the project */
   colourPersonalities?: unknown[];
+  /** BENDR performances returned into the project (version 3); absent or empty: none */
+  performances?: PerformanceOverlay[];
+}
+
+/**
+ * A BENDR performance brought back into CUTR. It lies over a span of the arrangement: the shots
+ * underneath stay exactly as they were, so switching it off (or removing it) gives back the
+ * original. The patch is BENDR's own file, kept whole, so it can go back to BENDR unchanged.
+ */
+export interface PerformanceOverlay {
+  id: string;
+  name: string;
+  /** project seconds the performance plays over */
+  start: number;
+  end: number;
+  /** project time of the take's t = 0 (before `start` when the take carries pre-roll); default `start` */
+  origin?: number;
+  /**
+   * replace  the take plays the span: every control, the grade, the frame guard, the sources
+   * overlay  only `keys` come from the take, over CUTR's own evaluation, by `amount`
+   */
+  mode: 'replace' | 'overlay';
+  /** take keys ("A:hue", "M:gradeSat", "#pal", "#fg", ...) an overlay applies */
+  keys: string[];
+  /** 0..1: how far an overlay moves numeric controls toward the take (1 for replace) */
+  amount: number;
+  /** false: bypassed (the original plays) */
+  enabled: boolean;
+  /** the BENDR patch as it came back: perfTake, perfSources, gradePalette, frameGuard, media... */
+  patch: BendrPatch;
+  from: {
+    returnedAt: string;
+    sentAt?: string;
+    bendr?: string;
+    /** the fingerprint of the span when it was sent (conflict detection) */
+    base?: string;
+  };
 }
 
 export const ASPECTS: Record<OutputSettings['aspect'], number> = { '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1, '4:3': 4 / 3 };
